@@ -31,6 +31,7 @@ export interface LevelState {
 export interface DayStat { ms: number; runs: number; passedRuns: number; known: boolean }
 
 export interface RemoteRow {
+  device?: string;
   ts: string; player: string; level: string; tier: string; mode: string; result: string;
   reached: number; length: number; accuracy: number; medianMs: number; missed: string; seconds: number;
 }
@@ -45,17 +46,28 @@ export interface Save {
   levels: Record<string, LevelState>;
   days: Record<string, DayStat>;
   streak: { count: number; lastDay: string };
-  settings: { muted: boolean; remoteUrl: string; remoteToken: string; pin: string; normalVariant: string };
+  settings: { muted: boolean; remoteUrl: string; remoteToken: string; pin: string; normalVariant: string; shareWithAuthor: boolean };
   queue: RemoteRow[];
+  /** Rows waiting for the author's sheet (only with the parent's consent). */
+  centralQueue: RemoteRow[];
+  /** Random id of this install, so the author can tell two children with the same nick apart. */
+  device: string;
 }
 
 export function newSave(): Save {
   return {
     v: 1, nick: '', skin: 'neon', skins: ['neon'], ores: {}, facts: {}, levels: {}, days: {},
     streak: { count: 0, lastDay: '' },
-    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '', normalVariant: 'b' },
+    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '', normalVariant: 'b', shareWithAuthor: false },
     queue: [],
+    centralQueue: [],
+    device: randomId(),
   };
+}
+
+export function randomId(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 }
 
 // ---------- dates (local calendar days) ----------

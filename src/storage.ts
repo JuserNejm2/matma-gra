@@ -22,13 +22,17 @@ export function migrate(data: unknown): Save {
   const base = newSave();
   if (!data || typeof data !== 'object' || (data as Save).v !== 1) throw new Error('To nie jest zapis tej gry.');
   const d = data as Save;
-  return { ...base, ...d, settings: { ...base.settings, ...d.settings }, streak: { ...base.streak, ...d.streak } };
+  return {
+    ...base, ...d,
+    settings: { ...base.settings, ...d.settings }, streak: { ...base.streak, ...d.streak },
+    centralQueue: d.centralQueue ?? [], device: d.device || base.device,
+  };
 }
 
 export function exportJson(save: Save): void {
   // Settings (sheet URL, token, parent PIN) stay on this device and are not exported.
-  const { settings: _settings, queue: _queue, ...rest } = save;
-  const blob = new Blob([JSON.stringify({ ...rest, settings: {}, queue: [] }, null, 1)], { type: 'application/json' });
+  const { settings: _settings, queue: _queue, centralQueue: _central, device: _device, ...rest } = save;
+  const blob = new Blob([JSON.stringify({ ...rest, settings: {}, queue: [], centralQueue: [] }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `matma-gra-${new Date().toISOString().slice(0, 10)}.json`;

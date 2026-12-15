@@ -28,7 +28,7 @@ Zasady oparte na podstawie programowej klasy 5 (Dz.U. 2024 poz. 996) i na badani
 
 ## Panel rodzica
 
-Przycisk 👤 Rodzic. Przy pierwszym wejściu ustawiasz 4-cyfrowy PIN. Panel pokazuje:
+Przycisk 👤 Rodzic. Panel otwiera stały 6-cyfrowy **kod rodzica**, który podaje autor gry. W kodzie jest tylko jego skrót SHA-256 (`PARENT_CODE_SHA256` w `src/config.ts`), więc żeby zmienić kod, zmienia się skrót: `sha256("matma-gra:" + kod)`. Panel pokazuje:
 
 - minuty i biegi z ostatnich 14 dni,
 - najsłabsze działania,
@@ -47,6 +47,15 @@ Po każdym biegu gra wysyła jeden wiersz do Twojego arkusza. Bez sieci wiersze 
 6. Na telefonie syna otwórz grę, wejdź w **Rodzic** i wpisz URL oraz token. Kliknij **Wyślij test**: w arkuszu powinien pojawić się wiersz `TEST`.
 
 Adres i token są zapisane tylko na tym urządzeniu i nie trafiają do repozytorium.
+
+## Panel autora (wyniki wszystkich graczy)
+
+Wyniki dziecka trafiają do autora gry **tylko wtedy, gdy rodzic wpisze kod rodzica i zaznaczy zgodę** w panelu rodzica. Bez zgody wyniki zostają na telefonie. Wysyłane są: nick, losowy numer urządzenia i wynik biegu. Imienia, nazwiska ani innych danych gra nie wysyła.
+
+1. Na prywatnym koncie Google utwórz arkusz „Tabliczkowy Bieg — wszyscy gracze” i wdróż w nim skrypt z [apps-script/Code.gs](apps-script/Code.gs) jak w punktach 2, 4 i 5 sekcji powyżej. Bez `TOKEN`: adres i tak jest publiczny w kodzie gry.
+2. Wpisz adres `/exec` do `CENTRAL_URL` w `src/config.ts` i opublikuj grę (`npm run deploy`).
+3. Arkusz ma dwie zakładki. **Wyniki** to każdy bieg w osobnym wierszu. **Gracze** to podsumowanie dla każdego dziecka (biegi, minuty, ostatnia gra) i lista poziomów, które umie na pamięć (zaliczony Mistrz albo Demon).
+4. Gdy rodzic poprosi o usunięcie danych, usuń wiersze z jego numerem urządzenia (widać go w panelu rodzica).
 
 ## Instalacja na telefonie
 

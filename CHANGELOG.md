@@ -1,5 +1,9 @@
 # Co nowego
 
+## 0.5 — 2026-12-15
+- Panel rodzica otwiera stały kod rodzica (podaje go autor gry) zamiast PIN-u ustawianego na telefonie.
+- Za zgodą rodzica wyniki mogą trafiać do arkusza autora gry (nick, numer urządzenia, wynik biegu); bez zgody zostają na telefonie. Arkusz autora ma zakładkę „Gracze” z podsumowaniem.
+
 ## 0.4 — 2026-12-15
 - Stopień Normalny ma dwie ścieżki do wyboru: A — 3 odpowiedzi w 3 s, B — 4 odpowiedzi w 4 s. Każda zalicza stopień.
 

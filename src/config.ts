@@ -55,6 +55,19 @@ export const MISTRZ = TIERS.findIndex((t) => t.known);
 export const UNLOCK_NEXT_AT = 1; // Normalny
 /** Levels open from the first launch (his decision 2026-12-15: products up to 50 are easy for him). */
 export const OPEN_FROM_START = ['m9'];
+
+/**
+ * Parent panel code: one fixed code that the game's author gives to parents who ask (D10).
+ * Only its SHA-256 is here (the repository is public); change the code by changing the hash:
+ * sha256("matma-gra:" + code).
+ */
+export const PARENT_CODE_SHA256 = '3271b5f8098ba1a45485433dbed47817932c210966f84958787357b1632e628a';
+
+/**
+ * The author's results sheet (Apps Script web app, README "Panel autora"). Rows go there only from devices
+ * where a parent typed the code and agreed (D10). Empty = sending to the author is off.
+ */
+export const CENTRAL_URL = '';
 /** In practice mode a crash sends you back to the last checkpoint, every N answers. */
 export const PRACTICE_CHECKPOINT = 5;
 /** Days between review runs of a known level (Mistrz passed). */

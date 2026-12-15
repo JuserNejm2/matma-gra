@@ -4,6 +4,14 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.5',
+    date: '2026-12-15',
+    items: [
+      'Panel rodzica otwiera stały kod rodzica (podaje go autor gry) zamiast PIN-u ustawianego na telefonie.',
+      'Za zgodą rodzica wyniki mogą trafiać do autora gry (nick, numer urządzenia, wynik biegu). Bez zgody zostają na telefonie.',
+    ],
+  },
+  {
     version: '0.4',
     date: '2026-12-15',
     items: ['Stopień Normalny ma dwie ścieżki do wyboru: A — 3 odpowiedzi w 3 s, B — 4 odpowiedzi w 4 s. Każda zalicza stopień i otwiera dalsze poziomy.'],

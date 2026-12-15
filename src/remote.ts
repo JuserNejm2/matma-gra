@@ -1,61 +1,82 @@
-// Sends one row per finished run to the parent's Google Sheet (Apps Script web app, PLAN.md §5).
-// The URL and token are typed in the parent panel on the device; they are never in the repository.
+// Results rows, sent after each run to up to two Google Sheets (Apps Script web apps):
+// - the parent's own sheet: URL and token typed in the parent panel on the device (PLAN.md §5);
+// - the author's sheet (CENTRAL_URL): only after a parent typed the parent code and agreed (D10).
 // Rows wait in a queue while offline and are sent when the network is back.
 
+import { CENTRAL_URL } from './config';
 import type { RemoteRow, Save } from './progress';
 
 const MAX_QUEUE = 500;
 
 export function enqueue(save: Save, row: RemoteRow): void {
-  if (!save.settings.remoteUrl) return;
-  save.queue = [...save.queue, row].slice(-MAX_QUEUE);
+  if (save.settings.remoteUrl) save.queue = [...save.queue, row].slice(-MAX_QUEUE);
+  if (CENTRAL_URL && save.settings.shareWithAuthor) {
+    save.centralQueue = [...(save.centralQueue ?? []), { ...row, device: save.device }].slice(-MAX_QUEUE);
+  }
 }
 
-let sending = false;
+type Target = 'own' | 'central';
+const sending: Record<Target, boolean> = { own: false, central: false };
 
-/** Tries to send the queue, one batch at a time. Returns the number of rows sent. */
-export async function flush(save: Save, persist: (s: Save) => void): Promise<number> {
-  const { remoteUrl, remoteToken } = save.settings;
-  if (sending || !remoteUrl || save.queue.length === 0 || !navigator.onLine) return 0;
-  sending = true;
-  const rows = save.queue.slice(0, 50);
+function target(save: Save, t: Target): { url: string; token: string; rows: RemoteRow[] } {
+  return t === 'own'
+    ? { url: save.settings.remoteUrl, token: save.settings.remoteToken, rows: save.queue }
+    : { url: save.settings.shareWithAuthor ? CENTRAL_URL : '', token: '', rows: save.centralQueue ?? [] };
+}
+
+function setRows(save: Save, t: Target, rows: RemoteRow[]): void {
+  if (t === 'own') save.queue = rows;
+  else save.centralQueue = rows;
+}
+
+async function post(url: string, token: string, rows: RemoteRow[]): Promise<void> {
+  // text/plain avoids a CORS preflight, which Apps Script does not answer.
+  await fetch(url, {
+    method: 'POST',
+    mode: 'no-cors',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ token, rows }),
+  });
+}
+
+/** Sends one target's queue, one batch at a time, one send at a time. Returns the number of rows sent. */
+async function flushTarget(save: Save, persist: (s: Save) => void, t: Target): Promise<number> {
+  const { url, token, rows: queued } = target(save, t);
+  if (sending[t] || !url || queued.length === 0 || !navigator.onLine) return 0;
+  sending[t] = true;
+  const rows = queued.slice(0, 50);
   try {
-    // text/plain avoids a CORS preflight, which Apps Script does not answer.
-    await fetch(remoteUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token: remoteToken, rows }),
-    });
+    await post(url, token, rows);
     // Remove exactly the rows sent (rows may have been queued meanwhile).
     const sent = new Set(rows);
-    save.queue = save.queue.filter((r) => !sent.has(r));
+    setRows(save, t, target(save, t).rows.filter((r) => !sent.has(r)));
     persist(save);
-    sending = false;
-    if (save.queue.length) return rows.length + (await flush(save, persist));
-    return rows.length;
+    sending[t] = false;
+    return rows.length + (target(save, t).rows.length ? await flushTarget(save, persist, t) : 0);
   } catch {
     return 0;
   } finally {
-    sending = false;
+    sending[t] = false;
   }
+}
+
+export async function flush(save: Save, persist: (s: Save) => void): Promise<number> {
+  const [a, b] = await Promise.all([flushTarget(save, persist, 'own'), flushTarget(save, persist, 'central')]);
+  return a + b;
 }
 
 export async function sendTest(save: Save): Promise<boolean> {
   const { remoteUrl, remoteToken } = save.settings;
   if (!remoteUrl) return false;
   try {
-    await fetch(remoteUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        token: remoteToken,
-        rows: [{ ts: new Date().toISOString(), player: save.nick, level: 'TEST', tier: '-', mode: 'test', result: 'test', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0 }],
-      }),
-    });
+    await post(remoteUrl, remoteToken, [
+      { ts: new Date().toISOString(), player: save.nick, level: 'TEST', tier: '-', mode: 'test', result: 'test', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0 },
+    ]);
     return true;
   } catch {
     return false;
   }
 }
+
+/** True when this build can send to the author at all. */
+export const centralAvailable = (): boolean => !!CENTRAL_URL;

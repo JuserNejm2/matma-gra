@@ -374,3 +374,20 @@ describe('Normalny paths (D9)', () => {
     expect(c.filter((x) => x === 56)).toHaveLength(1);
   });
 });
+
+describe('sending results', () => {
+  it('nothing goes to the author without a configured URL and the parent consent', async () => {
+    const { enqueue } = await import('../src/remote');
+    const s = newSave();
+    s.settings.shareWithAuthor = true;
+    enqueue(s, { ts: '', player: 'x', level: '', tier: '', mode: '', result: '', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0 });
+    // CENTRAL_URL is empty in this build, so the author's queue stays empty even with consent.
+    expect(s.centralQueue).toEqual([]);
+    expect(s.queue).toEqual([]);
+  });
+
+  it('every install gets a random 6-character device id', () => {
+    expect(newSave().device).toMatch(/^[A-Z2-9]{6}$/);
+    expect(newSave().device).not.toBe(newSave().device);
+  });
+});

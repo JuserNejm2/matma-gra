@@ -4,6 +4,8 @@ import { load, persist } from './storage';
 import { mount } from './ui/screens';
 
 const save = load();
+// Saves the device id (and any migrated fields) at once, so it stays the same from the first launch.
+persist(save);
 mount(document.getElementById('app')!, save);
 
 // Send results that waited while offline.

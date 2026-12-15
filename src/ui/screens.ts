@@ -1,6 +1,6 @@
 // Screens: welcome, map, level sheet, wall, forge, parent panel.
 
-import { LEVELS, MISTRZ, modeText, ORES, SKINS, SOON, TIERS, unlockHint, WORLDS, type OreId, type WorldId } from '../config';
+import { LEVELS, MISTRZ, modeText, ORES, PARENT_CODE_SHA256, SKINS, SOON, TIERS, unlockHint, WORLDS, type OreId, type WorldId } from '../config';
 import { CHANGELOG } from '../changelog';
 import { divId, factLabel, factsForLevel, mulId, range } from '../facts';
 import { setMuted, unlockAudio } from '../game/audio';
@@ -8,7 +8,7 @@ import {
   addDays, canCraft, craft, currentStreak, dayKey, dayPassed, dayStat, dueReviews, factLevel, levelKnown, levelState,
   levelUnlocked, median, newSave, reviewDue, stat, tiersFor, tierUnlocked, weakest, worldUnlocked, type Save,
 } from '../progress';
-import { flush, sendTest } from '../remote';
+import { centralAvailable, flush, sendTest } from '../remote';
 import { exportJson, migrate, persist } from '../storage';
 import { cubeHtml, esc, on } from './dom';
 import { startRun } from './run';
@@ -395,37 +395,38 @@ function forge(): void {
 
 // ---------- parent panel ----------
 
+/** sha256("matma-gra:" + code) as hex; needs a secure context (https or localhost). */
+async function codeHash(code: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`matma-gra:${code}`));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function parentGate(): void {
-  const setting = !save.settings.pin;
   root.innerHTML = `
     <div class="screen center">
       <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Panel rodzica</h2><span></span></header>
-      <p class="lead">${setting ? 'Ustaw 4-cyfrowy PIN rodzica.' : 'Podaj PIN rodzica.'}</p>
-      <input class="pin" data-ref="pin" inputmode="numeric" maxlength="4" type="password" autocomplete="off">
+      <p class="lead">Podaj kod rodzica.</p>
+      <input class="pin code" data-ref="pin" inputmode="numeric" maxlength="6" type="password" autocomplete="off">
       <button class="big-btn" data-act="ok">OK</button>
-      <p class="hint" data-ref="msg"></p>
+      <p class="hint" data-ref="msg">Kod rodzica daje autor gry.</p>
     </div>`;
   const input = root.querySelector<HTMLInputElement>('[data-ref=pin]')!;
   const msg = root.querySelector<HTMLElement>('[data-ref=msg]')!;
   input.focus();
-  const ok = () => {
+  const ok = async () => {
     const v = input.value.trim();
-    if (!/^\d{4}$/.test(v)) {
-      msg.textContent = 'PIN to 4 cyfry.';
+    if (!/^\d{6}$/.test(v)) {
+      msg.textContent = 'Kod ma 6 cyfr.';
       return;
     }
-    if (setting) {
-      save.settings.pin = v;
-      persist(save);
-      parent();
-    } else if (v === save.settings.pin) parent();
+    if ((await codeHash(v)) === PARENT_CODE_SHA256) parent();
     else {
-      msg.textContent = 'Zły PIN.';
+      msg.textContent = 'Zły kod.';
       input.value = '';
     }
   };
-  on(root, '[data-act=ok]', ok);
-  input.addEventListener('keydown', (e) => e.key === 'Enter' && ok());
+  on(root, '[data-act=ok]', () => void ok());
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && void ok());
   on(root, '[data-act=back]', home);
 }
 
@@ -457,7 +458,16 @@ function parent(): void {
       </section>
 
       <section class="card">
-        <h3>Wyniki zdalnie (Arkusz Google)</h3>
+        <h3>Wyniki do autora gry</h3>
+        ${centralAvailable() ? `
+        <p class="hint">Za Twoją zgodą gra po każdym biegu wysyła autorowi gry nick dziecka, numer tego urządzenia (${esc(save.device)}) i wynik biegu (poziom, stopień, trafność, czas, pomyłki). Bez imienia, nazwiska i innych danych. Zgodę możesz wycofać tutaj w każdej chwili; o usunięcie wysłanych wyników poproś autora, podając numer urządzenia.</p>
+        <label class="consent"><input type="checkbox" data-ref="share" ${save.settings.shareWithAuthor ? 'checked' : ''}> Jestem rodzicem i zgadzam się</label>
+        <p class="hint" data-ref="smsg">${save.settings.shareWithAuthor ? `Wysyłanie włączone. W kolejce: ${save.centralQueue.length}.` : 'Wysyłanie wyłączone: wyniki zostają na tym telefonie.'}</p>`
+        : '<p class="hint">Wysyłanie wyników do autora nie jest jeszcze włączone w tej wersji gry. Wyniki zostają na tym telefonie.</p>'}
+      </section>
+
+      <section class="card">
+        <h3>Wyniki do własnego arkusza (opcjonalnie)</h3>
         <p class="hint">Adres skryptu Apps Script (instrukcja w README repozytorium). Zapisany tylko na tym urządzeniu.</p>
         <label class="field">URL<input data-ref="url" value="${esc(save.settings.remoteUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
         <label class="field">Token<input data-ref="token" value="${esc(save.settings.remoteToken)}" autocomplete="off"></label>
@@ -493,6 +503,14 @@ function parent(): void {
     persist(save);
     rmsg.textContent = (await sendTest(save)) ? 'Wysłane — sprawdź, czy w arkuszu pojawił się wiersz TEST.' : 'Nie udało się wysłać (sprawdź adres i sieć).';
   });
+  root.querySelector<HTMLInputElement>('[data-ref=share]')?.addEventListener('change', (e) => {
+    save.settings.shareWithAuthor = (e.target as HTMLInputElement).checked;
+    if (!save.settings.shareWithAuthor) save.centralQueue = [];
+    persist(save);
+    root.querySelector('[data-ref=smsg]')!.textContent = save.settings.shareWithAuthor
+      ? 'Wysyłanie włączone: wyniki kolejnych biegów trafią do autora gry.'
+      : 'Wysyłanie wyłączone: wyniki zostają na tym telefonie.';
+  });
   on(root, '[data-act=export]', () => exportJson(save));
   root.querySelector<HTMLInputElement>('[data-ref=import]')!.addEventListener('change', async (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
@@ -501,7 +519,7 @@ function parent(): void {
       const data = migrate(JSON.parse(await file.text()));
       if (!confirm('Zastąpić obecny postęp zapisem z pliku?')) return;
       // Keep this device's settings (sheet URL, token, PIN) and its unsent rows.
-      Object.assign(save, data, { settings: save.settings, queue: save.queue });
+      Object.assign(save, data, { settings: save.settings, queue: save.queue, centralQueue: save.centralQueue, device: save.device });
       persist(save);
       parent();
     } catch (err) {

@@ -242,3 +242,7 @@ h3 { font-size: 16px; margin-bottom: 8px; }
 .variant.on { border-color: var(--c); box-shadow: 0 0 10px color-mix(in srgb, var(--c) 50%, transparent); }
 .tier.variants .tier-rule { grid-row: 3; }
 .tier.variants .tier-best { grid-row: 1 / span 3; }
+
+.pin.code { width: 230px; letter-spacing: 10px; }
+.consent { display: flex; align-items: center; gap: 10px; font-weight: 800; margin: 8px 0; }
+.consent input { width: 24px; height: 24px; accent-color: var(--accent); }
