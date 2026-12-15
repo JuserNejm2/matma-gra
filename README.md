@@ -11,11 +11,13 @@ Zasady oparte na podstawie programowej klasy 5 (Dz.U. 2024 poz. 996) i na badani
 | Stopień | Odpowiedź | Czas | Seria bez pomyłki |
 |---|---|---|---|
 | Łatwy | wybór z 3 | 5 s | 5 |
-| Normalny | wybór z 5 | 4 s | 10 |
+| Normalny A | wybór z 3 | 3 s | 10 |
+| Normalny B | wybór z 4 | 4 s | 10 |
 | Trudny | wpisywanie | 4 s | 10 |
 | Mistrz 👑 | wpisywanie | 3 s | 15 |
 | Demon | wpisywanie | 2,5 s | 25 (tylko poziomy „cała tabliczka”) |
 
+- Normalny ma dwie ścieżki (A albo B); każda zalicza stopień.
 - Następny poziom otwiera się po zaliczeniu stopnia Normalny.
 - Zaliczony Mistrz oznacza, że poziom jest umiany na pamięć. Wraca potem jako powtórka po 1, 3, 7, 14 i 30 dniach.
 - Dzień jest zaliczony po jednym biegu na stopniu Mistrz (albo wyższym), gdy nie zostały żadne zaległe powtórki. Zaliczone dni pod rząd tworzą serię 🔥.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEVELS, MISTRZ, TIERS, UNLOCK_NEXT_AT } from '../src/config';
+import { choiceCount, LEVELS, MISTRZ, TIERS, UNLOCK_NEXT_AT } from '../src/config';
 import { choicesFor, distractors, divId, factLabel, factsForLevel, levelById, mulId, parseFact, questionFor, seeded } from '../src/facts';
 import { factorize } from '../src/numbers';
 import {
@@ -356,5 +356,21 @@ describe('worlds beyond × and :', () => {
     expect(worldUnlocked(s, 'prw')).toBe(true);
     pass(s, 'r4', UNLOCK_NEXT_AT);
     expect(worldUnlocked(s, 'gcw')).toBe(true);
+  });
+});
+
+describe('Normalny paths (D9)', () => {
+  it('Normalny offers A: 3 options in 3 s and B: 4 options in 4 s, 10 in a row', () => {
+    const n = TIERS[UNLOCK_NEXT_AT];
+    expect(n.name).toBe('Normalny');
+    expect(n.runLength).toBe(10);
+    expect(n.variants?.map((v) => [v.id, choiceCount(v.mode), v.timeMs])).toEqual([['a', 3, 3000], ['b', 4, 4000]]);
+  });
+
+  it('four choices contain the answer once', () => {
+    const q = questionFor(mulId(7, 8), seeded(5));
+    const c = choicesFor(q, 4, seeded(6));
+    expect(c).toHaveLength(4);
+    expect(c.filter((x) => x === 56)).toHaveLength(1);
   });
 });

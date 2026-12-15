@@ -45,7 +45,7 @@ export interface Save {
   levels: Record<string, LevelState>;
   days: Record<string, DayStat>;
   streak: { count: number; lastDay: string };
-  settings: { muted: boolean; remoteUrl: string; remoteToken: string; pin: string };
+  settings: { muted: boolean; remoteUrl: string; remoteToken: string; pin: string; normalVariant: string };
   queue: RemoteRow[];
 }
 
@@ -53,7 +53,7 @@ export function newSave(): Save {
   return {
     v: 1, nick: '', skin: 'neon', skins: ['neon'], ores: {}, facts: {}, levels: {}, days: {},
     streak: { count: 0, lastDay: '' },
-    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '' },
+    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '', normalVariant: 'b' },
     queue: [],
   };
 }

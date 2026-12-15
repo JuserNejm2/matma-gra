@@ -3,7 +3,18 @@
 
 import { factorize, gcd, isPrime, lcm, range, seeded, shuffle } from './numbers';
 
-export type AnswerMode = 'choice3' | 'choice5' | 'typed';
+export type AnswerMode = 'choice3' | 'choice4' | 'choice5' | 'typed';
+
+/** One of two ways to pass a tier (decision D9: Normalny as A 3 options in 3 s, or B 4 options in 4 s). */
+export interface TierVariant { id: string; label: string; mode: AnswerMode; timeMs: number }
+
+export function choiceCount(mode: AnswerMode): number {
+  return mode === 'choice3' ? 3 : mode === 'choice4' ? 4 : 5;
+}
+
+export function modeText(mode: AnswerMode): string {
+  return mode === 'typed' ? 'wpisujesz' : `wybór z ${choiceCount(mode)}`;
+}
 
 export interface Tier {
   id: string;
@@ -21,11 +32,19 @@ export interface Tier {
   demonOnly?: boolean;
   /** Blocks earned for a passed run. */
   reward: number;
+  /** Alternative ways to pass this tier; either one passes it. */
+  variants?: TierVariant[];
 }
 
 export const TIERS: Tier[] = [
   { id: 'latwy', name: 'Łatwy', mode: 'choice3', timeMs: 5000, runLength: 5, bpm: 100, color: '#3ddc84', reward: 5 },
-  { id: 'normalny', name: 'Normalny', mode: 'choice5', timeMs: 4000, runLength: 10, bpm: 115, color: '#38bdf8', reward: 10 },
+  {
+    id: 'normalny', name: 'Normalny', mode: 'choice4', timeMs: 4000, runLength: 10, bpm: 115, color: '#38bdf8', reward: 10,
+    variants: [
+      { id: 'a', label: 'A', mode: 'choice3', timeMs: 3000 },
+      { id: 'b', label: 'B', mode: 'choice4', timeMs: 4000 },
+    ],
+  },
   { id: 'trudny', name: 'Trudny', mode: 'typed', timeMs: 4000, runLength: 10, bpm: 130, color: '#facc15', reward: 20 },
   { id: 'mistrz', name: 'Mistrz', mode: 'typed', timeMs: 3000, runLength: 15, bpm: 145, color: '#f472b6', known: true, reward: 45 },
   { id: 'demon', name: 'Demon', mode: 'typed', timeMs: 2500, runLength: 25, bpm: 160, color: '#ef4444', demonOnly: true, reward: 125 },

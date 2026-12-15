@@ -1,5 +1,8 @@
 # Co nowego
 
+## 0.4 — 2026-12-15
+- Stopień Normalny ma dwie ścieżki do wyboru: A — 3 odpowiedzi w 3 s, B — 4 odpowiedzi w 4 s. Każda zalicza stopień.
+
 ## 0.3 — 2026-12-15
 - Nowe światy: Potęgi (kwadraty do 20², sześciany do 10³), Podzielność (cechy podzielności przez 2, 3, 4, 5, 9, 10, 100), Pierwsze (liczby pierwsze do 100 i rozkład na czynniki pierwsze), NWD i NWW.
 - Strona „Zasady” w grze: jak działa bieg, stopnie, jak otwierają się światy, po co są bloki i Kuźnia, kolory ściany, „Co nowego”.

@@ -1,6 +1,6 @@
 // Screens: welcome, map, level sheet, wall, forge, parent panel.
 
-import { LEVELS, MISTRZ, ORES, SKINS, SOON, TIERS, unlockHint, WORLDS, type OreId, type WorldId } from '../config';
+import { LEVELS, MISTRZ, modeText, ORES, SKINS, SOON, TIERS, unlockHint, WORLDS, type OreId, type WorldId } from '../config';
 import { CHANGELOG } from '../changelog';
 import { divId, factLabel, factsForLevel, mulId, range } from '../facts';
 import { setMuted, unlockAudio } from '../game/audio';
@@ -154,6 +154,7 @@ function levelSheet(id: string): void {
   let selected = due || s.refresh
     ? MISTRZ
     : tiers.find((t) => tierUnlocked(save, id, t) && s.passed < t) ?? Math.max(...tiers.filter((t) => tierUnlocked(save, id, t)));
+  let variant = save.settings.normalVariant || 'b';
 
   const render = () => {
     const sheet = document.createElement('div');
@@ -171,12 +172,27 @@ function levelSheet(id: string): void {
             const T = TIERS[t];
             const open = tierUnlocked(save, id, t);
             const best = Math.round((s.best[t] ?? 0) * 100);
-            const mode = l.mode === 'yesno' ? 'tak / nie' : l.mode === 'factor' ? 'rozkład' : T.mode === 'typed' ? 'wpisujesz' : `wybór z ${T.mode === 'choice3' ? 3 : 5}`;
+            const mode = l.mode === 'yesno' ? 'tak / nie' : l.mode === 'factor' ? 'rozkład' : modeText(T.mode);
+            const bonus = l.timeBonusMs ?? 0;
+            const status = `<span class="tier-best">${s.passed >= t ? '✓' : best ? `${best}%` : ''}</span>`;
+            if (T.variants && !l.mode) {
+              // Two ways to pass this tier: the child picks one.
+              return `
+              <div class="tier variants ${t === selected ? 'sel' : ''} ${open ? '' : 'locked'}" style="--c:${T.color}">
+                <span class="tier-name">${open ? '' : '🔒 '}${T.name} — wybierz ścieżkę</span>
+                <span class="variant-row">${T.variants.map((v) => `
+                  <button class="variant ${t === selected && v.id === variant ? 'on' : ''}" data-tier="${t}" data-variant="${v.id}" ${open ? '' : 'disabled'}>
+                    <b>${v.label}</b> ${modeText(v.mode)} · ${(v.timeMs + bonus) / 1000} s
+                  </button>`).join('')}</span>
+                <span class="tier-rule">${T.runLength} z rzędu, każda ścieżka zalicza stopień</span>
+                ${status}
+              </div>`;
+            }
             return `
               <button class="tier ${t === selected ? 'sel' : ''} ${open ? '' : 'locked'}" data-tier="${t}" ${open ? '' : 'disabled'} style="--c:${T.color}">
                 <span class="tier-name">${open ? '' : '🔒 '}${T.name}${T.known ? ' 👑' : ''}</span>
-                <span class="tier-rule">${mode} · ${(T.timeMs + (l.timeBonusMs ?? 0)) / 1000} s · ${T.runLength} z rzędu</span>
-                <span class="tier-best">${s.passed >= t ? '✓' : best ? `${best}%` : ''}</span>
+                <span class="tier-rule">${mode} · ${(T.timeMs + bonus) / 1000} s · ${T.runLength} z rzędu</span>
+                ${status}
               </button>`;
           }).join('')}
         </div>
@@ -192,12 +208,17 @@ function levelSheet(id: string): void {
     on(sheet, '[data-act=close]', close);
     on(sheet, '[data-tier]', (el) => {
       selected = Number(el.dataset.tier);
+      if (el.dataset.variant) {
+        variant = el.dataset.variant;
+        save.settings.normalVariant = variant;
+        persist(save);
+      }
       render();
     });
     const play = (practice: boolean) => {
       close();
       unlockAudio();
-      run(id, selected, practice);
+      run(id, selected, practice, variant);
     };
     on(sheet, '[data-act=play]', () => play(false));
     on(sheet, '[data-act=practice]', () => play(true));
@@ -205,12 +226,13 @@ function levelSheet(id: string): void {
   render();
 }
 
-function run(levelId: string, tier: number, practice: boolean): void {
+function run(levelId: string, tier: number, practice: boolean, variant?: string): void {
   const level = LEVELS.find((l) => l.id === levelId)!;
+  const v = variant ?? save.settings.normalVariant;
   startRun(root, {
-    save, level, tier, practice,
+    save, level, tier, practice, variant: v,
     onExit: () => home(),
-    onNextTier: (t) => run(levelId, t, false),
+    onNextTier: (t) => run(levelId, t, false, v),
   });
 }
 
@@ -277,8 +299,10 @@ function wall(kind: WallKind = 'mul', back: () => void = home, n = 10): void {
 
 function rules(): void {
   const tierRows = TIERS.map((t) => {
-    const mode = t.mode === 'typed' ? 'wpisujesz' : `wybór z ${t.mode === 'choice3' ? 3 : 5}`;
-    return `<tr><td style="color:${t.color}"><b>${t.name}</b></td><td>${mode}</td><td>${t.timeMs / 1000} s</td><td>${t.runLength}</td></tr>`;
+    if (t.variants) {
+      return t.variants.map((v) => `<tr><td style="color:${t.color}"><b>${t.name} ${v.label}</b></td><td>${modeText(v.mode)}</td><td>${v.timeMs / 1000} s</td><td>${t.runLength}</td></tr>`).join('');
+    }
+    return `<tr><td style="color:${t.color}"><b>${t.name}</b></td><td>${modeText(t.mode)}</td><td>${t.timeMs / 1000} s</td><td>${t.runLength}</td></tr>`;
   }).join('');
   root.innerHTML = `
     <div class="screen rules">
@@ -296,6 +320,7 @@ function rules(): void {
         <p>Każdy poziom ma stopnie. Następny stopień otwiera się po zaliczeniu poprzedniego.</p>
         <table class="days"><tr><th>Stopień</th><th>Odpowiedź</th><th>Czas</th><th>Z rzędu</th></tr>${tierRows}</table>
         <p class="hint">Demon jest tylko na poziomach „cała…”. W trudniejszych światach jest więcej czasu na pytanie (widać to przy poziomie). W Podzielności i Pierwszych odpowiadasz TAK albo NIE, a w Rozkładzie stukasz kolejne dzielniki pierwsze.</p>
+        <p><b>Normalny</b> ma dwie ścieżki — wybierasz jedną: <b>A</b> (3 odpowiedzi, 3 s) albo <b>B</b> (4 odpowiedzi, 4 s). Każda zalicza stopień.</p>
         <p>Zaliczony <b>Mistrz 👑</b> znaczy: ten poziom umiesz na pamięć.</p>
       </section>
 

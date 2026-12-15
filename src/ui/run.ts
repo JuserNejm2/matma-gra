@@ -1,6 +1,6 @@
 // One run: questions, answers, the timer, crash and win. Drives the Runner canvas.
 
-import { FAST_MS, MISTRZ, PRACTICE_CHECKPOINT, SKINS, TIERS, type LevelDef } from '../config';
+import { choiceCount, FAST_MS, MISTRZ, modeText, PRACTICE_CHECKPOINT, SKINS, TIERS, type AnswerMode, type LevelDef } from '../config';
 import { choicesFor, factHint, factLabel, factsForLevel, questionFor, type Question } from '../facts';
 import { sfx, startBeat, stopBeat, unlockAudio } from '../game/audio';
 import { Runner } from '../game/runner';
@@ -16,6 +16,8 @@ export interface RunOptions {
   level: LevelDef;
   tier: number;
   practice: boolean;
+  /** Which way to pass the tier, when it has variants (Normalny A / B). */
+  variant?: string;
   onExit: () => void;
   onNextTier: (tier: number) => void;
 }
@@ -23,9 +25,12 @@ export interface RunOptions {
 export function startRun(root: HTMLElement, opt: RunOptions): void {
   const { save, level, practice } = opt;
   const tier = TIERS[opt.tier];
-  const timeMs = tier.timeMs + (level.timeBonusMs ?? 0);
+  // Levels with their own mode (yes/no, factor) ignore tier variants.
+  const variant = level.mode ? undefined : tier.variants?.find((v) => v.id === opt.variant);
+  const timeMs = (variant?.timeMs ?? tier.timeMs) + (level.timeBonusMs ?? 0);
   /** The level's own mode (yes/no, factor) replaces the tier's answer mode. */
-  const mode = level.mode ?? tier.mode;
+  const mode = level.mode ?? variant?.mode ?? tier.mode;
+  const tierName = variant ? `${tier.name} ${variant.label}` : tier.name;
   /** Prime buttons for splitting into factors; the last button says the rest is prime. */
   const PRIMES = [2, 3, 5, 7, 11, 13];
   const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
@@ -36,7 +41,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     <div class="run" style="--tier:${tier.color}">
       <div class="run-top">
         <button class="icon-btn" data-act="exit" aria-label="Wyjdź">✕</button>
-        <div class="run-title">${esc(level.title)} · <b>${tier.name}</b>${practice ? ' · trening' : ''}${isReview ? ' · powtórka' : ''}</div>
+        <div class="run-title">${esc(level.title)} · <b>${tierName}</b>${practice ? ' · trening' : ''}${isReview ? ' · powtórka' : ''}</div>
         <div class="run-count" data-ref="count">0/${tier.runLength}</div>
       </div>
       <canvas class="run-canvas"></canvas>
@@ -125,7 +130,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
   function modeLabel(): string {
     if (mode === 'yesno') return 'tak albo nie';
     if (mode === 'factor') return 'rozkładasz na czynniki';
-    return mode === 'typed' ? 'wpisujesz' : `wybór z ${mode === 'choice3' ? 3 : 5}`;
+    return modeText(mode);
   }
 
   function ask(): void {
@@ -181,7 +186,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
   }
 
   function choices(question: Question): string {
-    const n = mode === 'choice3' ? 3 : 5;
+    const n = choiceCount(mode as AnswerMode); // only called for the choice modes
     const opts = choicesFor(question, n, Math.random);
     return `<div class="choices choices-${n}">${opts.map((v, i) => `<button class="choice" data-val="${v}" data-key="${i + 1}">${v}</button>`).join('')}</div>`;
   }
@@ -329,7 +334,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     const reached = practice ? correctTotal : streak;
     const res = finishRun(save, { levelId: level.id, tier: opt.tier, practice, passed, reached, ms }, day);
     enqueue(save, {
-      ts: new Date().toISOString(), player: save.nick, level: level.title, tier: tier.name,
+      ts: new Date().toISOString(), player: save.nick, level: level.title, tier: tierName,
       mode: practice ? 'trening' : isReview ? 'powtórka' : 'bieg', result: passed ? 'zaliczony' : 'rozbicie',
       reached, length: tier.runLength,
       accuracy: answers.length ? Math.round((answers.filter((a) => a.ok).length / answers.length) * 100) : 0,
