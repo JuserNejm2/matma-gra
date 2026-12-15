@@ -169,7 +169,7 @@ function levelSheet(id: string): void {
             return `
               <button class="tier ${t === selected ? 'sel' : ''} ${open ? '' : 'locked'}" data-tier="${t}" ${open ? '' : 'disabled'} style="--c:${T.color}">
                 <span class="tier-name">${open ? '' : '🔒 '}${T.name}${T.known ? ' 👑' : ''}</span>
-                <span class="tier-rule">${mode} · ${T.timeMs / 1000} s · ${T.runLength} z rzędu</span>
+                <span class="tier-rule">${mode} · ${(T.timeMs + (l.timeBonusMs ?? 0)) / 1000} s · ${T.runLength} z rzędu</span>
                 <span class="tier-best">${s.passed >= t ? '✓' : best ? `${best}%` : ''}</span>
               </button>`;
           }).join('')}
@@ -213,10 +213,16 @@ function run(levelId: string, tier: number, practice: boolean): void {
 const WALL_COLORS = ['#1e1b3a', '#b91c1c', '#ca8a04', '#16a34a', '#22d3ee'];
 const WALL_NAMES = ['jeszcze nie było', 'są pomyłki', 'dobrze', 'dobrze i szybko', 'na pamięć'];
 
-function wallGrid(kind: 'mul' | 'div'): string {
-  const head = `<div class="wcell head">${kind === 'mul' ? '×' : ':'}</div>${range(1, 10).map((b) => `<div class="wcell head">${b}</div>`).join('')}`;
-  const rows = range(1, 10).map((a) => {
-    const cells = range(1, 10).map((b) => {
+type WallKind = 'mul' | 'div';
+
+function wallIds(kind: WallKind, n: number): string[] {
+  return range(1, n).flatMap((a) => range(1, n).map((b) => (kind === 'mul' ? mulId(a, b) : divId(a * b, a))));
+}
+
+function wallGrid(kind: WallKind, n: number): string {
+  const head = `<div class="wcell head">${kind === 'mul' ? '×' : ':'}</div>${range(1, n).map((b) => `<div class="wcell head">${b}</div>`).join('')}`;
+  const rows = range(1, n).map((a) => {
+    const cells = range(1, n).map((b) => {
       // Multiplication: row a, column b. Division: row = divisor a, column = quotient b, so (a·b) : a = b.
       const id = kind === 'mul' ? mulId(a, b) : divId(a * b, a);
       const lv = factLevel(save, id);
@@ -224,11 +230,11 @@ function wallGrid(kind: 'mul' | 'div'): string {
     }).join('');
     return `<div class="wcell head">${a}</div>${cells}`;
   }).join('');
-  return `<div class="wall-grid">${head}${rows}</div>`;
+  return `<div class="wall-grid ${n > 10 ? 'big' : ''}" style="--n:${n + 1}">${head}${rows}</div>`;
 }
 
 function wallLegend(): string {
-  return `<div class="legend">${WALL_NAMES.map((n, i) => `<span><i style="background:${WALL_COLORS[i]}"></i>${n}</span>`).join('')}</div>`;
+  return `<div class="legend">${WALL_NAMES.map((name, i) => `<span><i style="background:${WALL_COLORS[i]}"></i>${name}</span>`).join('')}</div>`;
 }
 
 function factInfo(id: string): string {
@@ -238,27 +244,24 @@ function factInfo(id: string): string {
   return `${factLabel(id)} · odpowiedzi: ${s.seen}, dobrze: ${s.correct}${med ? ` · zwykle ${(med / 1000).toFixed(1)} s` : ''}`;
 }
 
-function wall(kind: 'mul' | 'div' = 'mul', back: () => void = home): void {
-  const known = (k: 'mul' | 'div') => range(1, 10).flatMap((a) => range(1, 10).map((b) => (k === 'mul' ? mulId(a, b) : divId(a * b, a))));
-  // Counted per cell of the 10×10 wall (7×8 and 8×7 are two cells), as the child sees it.
-  const cells = known(kind);
+function wall(kind: WallKind = 'mul', back: () => void = home, n = 10): void {
+  // Counted per cell of the wall (7×8 and 8×7 are two cells), as the child sees it.
+  const cells = wallIds(kind, n);
   const count = cells.filter((id) => factLevel(save, id) === 4).length;
-  const total = cells.length;
+  const tab = (k: WallKind, size: number, label: string) =>
+    `<button class="tab ${kind === k && n === size ? 'active' : ''}" data-kind="${k}" data-n="${size}">${label}</button>`;
   root.innerHTML = `
     <div class="screen">
       <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Twoja ściana</h2><span></span></header>
       <p class="hint center">Każde działanie umiane na pamięć to świecący blok. Zbuduj całą ścianę!</p>
-      <nav class="tabs">
-        <button class="tab ${kind === 'mul' ? 'active' : ''}" data-kind="mul">Mnożenie</button>
-        <button class="tab ${kind === 'div' ? 'active' : ''}" data-kind="div">Dzielenie</button>
-      </nav>
-      <div class="wall-count">${count} / ${total} na pamięć</div>
-      ${wallGrid(kind)}
+      <nav class="tabs">${tab('mul', 10, '× do 10')}${tab('div', 10, ': do 10')}${tab('mul', 15, '× do 15')}${tab('div', 15, ': do 15')}</nav>
+      <div class="wall-count">${count} / ${cells.length} na pamięć</div>
+      ${wallGrid(kind, n)}
       <div class="fact-info hint center" data-ref="info">Dotknij bloku, żeby zobaczyć szczegóły.</div>
       ${wallLegend()}
     </div>`;
   on(root, '[data-act=back]', back);
-  on(root, '[data-kind]', (el) => wall(el.dataset.kind as 'mul' | 'div', back));
+  on(root, '[data-kind]', (el) => wall(el.dataset.kind as WallKind, back, Number(el.dataset.n)));
   on(root, '[data-fact]', (el) => {
     root.querySelector('[data-ref=info]')!.textContent = factInfo(el.dataset.fact!);
   });

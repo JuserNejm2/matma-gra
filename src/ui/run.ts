@@ -22,6 +22,7 @@ export interface RunOptions {
 export function startRun(root: HTMLElement, opt: RunOptions): void {
   const { save, level, practice } = opt;
   const tier = TIERS[opt.tier];
+  const timeMs = tier.timeMs + (level.timeBonusMs ?? 0);
   const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
   const pool = factsForLevel(level);
   const isReview = !practice && reviewDue(save, level.id, dayKey()) && opt.tier === MISTRZ;
@@ -105,7 +106,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     idx = 0;
     panel.innerHTML = `
       <div class="ready">
-        <div class="ready-rule">${modeLabel()} · ${tier.timeMs / 1000} s na odpowiedź · <b>${tier.runLength} z rzędu</b></div>
+        <div class="ready-rule">${modeLabel()} · ${timeMs / 1000} s na odpowiedź · <b>${tier.runLength} z rzędu</b></div>
         ${practice ? `<div class="hint">Trening: po pomyłce wracasz do punktu kontrolnego co ${PRACTICE_CHECKPOINT}.</div>` : '<div class="hint">Jedna pomyłka albo za wolno = rozbicie i od nowa.</div>'}
         <button class="big-btn" data-act="go" data-key="Enter">Start!</button>
       </div>`;
@@ -127,14 +128,14 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     q = questionFor(queue[idx], Math.random);
     typed = '';
     locked = false;
-    runner.spawn(tier.timeMs, q.text);
+    runner.spawn(timeMs, q.text);
     panel.innerHTML = `
       <div class="question">${esc(q.text)} = <span class="typed" data-ref="typed">?</span></div>
-      <div class="timer"><div class="timer-fill" style="animation-duration:${tier.timeMs}ms"></div></div>
+      <div class="timer"><div class="timer-fill" style="animation-duration:${timeMs}ms"></div></div>
       ${tier.mode === 'typed' ? numpad() : choices(q)}`;
     bindAnswerButtons();
     qStart = performance.now();
-    timeout = later(() => answer(null), tier.timeMs);
+    timeout = later(() => answer(null), timeMs);
   }
 
   function choices(question: Question): string {
@@ -176,7 +177,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     locked = true;
     window.clearTimeout(timeout);
     const ms = performance.now() - qStart;
-    const ok = value === q.answer && ms <= tier.timeMs + 150;
+    const ok = value === q.answer && ms <= timeMs + 150;
     recordAnswer(save, q.factId, ok, ms, dayKey());
     answers.push({ ok, ms });
     panel.querySelector<HTMLElement>('.timer-fill')?.style.setProperty('animation-play-state', 'paused');

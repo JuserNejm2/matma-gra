@@ -41,7 +41,7 @@ export const REVIEW_INTERVALS = [1, 3, 7, 14, 30];
 /** An answer counts as fast (automatic recall) at or under this time. */
 export const FAST_MS = 3000;
 
-export type WorldId = 'mul' | 'div' | 'mix';
+export type WorldId = 'mul' | 'div' | 'mix' | 'big' | 'bigdiv';
 export type OreId =
   | 'kamien' | 'wegiel' | 'miedz' | 'zelazo' | 'zloto'
   | 'lazuryt' | 'rubin' | 'szmaragd' | 'diament' | 'obsydian';
@@ -65,11 +65,25 @@ export interface LevelDef {
   title: string;
   /** Tables covered: for 'mul' the factor, for 'div' the divisor. 'mix' uses both. */
   tables: number[];
+  /** The other factor (for 'div': the quotient) runs over this range; default 1..10. */
+  others?: [number, number];
   ore: OreId;
   demon?: boolean;
+  /** Extra time per question on this level (bigger numbers), in ms. */
+  timeBonusMs?: number;
 }
 
 const ALL = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const ALL15 = [...ALL, 11, 12, 13, 14, 15];
+export const BIG_BONUS = 1000;
+// ×11 first (an easy pattern), then 12 and 15, then 13 and 14.
+const BIG: { t: number; ore: OreId }[] = [
+  { t: 11, ore: 'zelazo' },
+  { t: 12, ore: 'zloto' },
+  { t: 15, ore: 'lazuryt' },
+  { t: 13, ore: 'rubin' },
+  { t: 14, ore: 'diament' },
+];
 
 // Order from the research (PLAN.md §2): easy anchors first, ×6 ×7 ×8 last.
 const GROUPS: { tables: number[]; ore: OreId }[] = [
@@ -101,6 +115,16 @@ export const LEVELS: LevelDef[] = [
   })),
   { id: 'd9', world: 'div', title: 'Całe dzielenie', tables: ALL, ore: 'szmaragd', demon: true },
   { id: 'x1', world: 'mix', title: '× i : razem', tables: ALL, ore: 'obsydian', demon: true },
+  // Up to 15×15 (decision D8). One second more per question: these are bigger products.
+  ...BIG.map((g, i) => ({
+    id: `b${i + 1}`, world: 'big' as const, title: `×${g.t}`, tables: [g.t], others: [1, 15] as [number, number], ore: g.ore, timeBonusMs: BIG_BONUS,
+  })),
+  { id: 'b6', world: 'big', title: 'Cała do 15×15', tables: ALL15, others: [1, 15], ore: 'obsydian', demon: true, timeBonusMs: BIG_BONUS },
+  ...BIG.map((g, i) => ({
+    id: `e${i + 1}`, world: 'bigdiv' as const, title: `:${g.t}`, tables: [g.t], others: [1, 15] as [number, number], ore: g.ore, timeBonusMs: BIG_BONUS,
+  })),
+  { id: 'e6', world: 'bigdiv', title: 'Wynik 11–15', tables: ALL, others: [11, 15], ore: 'szmaragd', timeBonusMs: BIG_BONUS },
+  { id: 'e7', world: 'bigdiv', title: 'Całe dzielenie do 15', tables: ALL15, others: [1, 15], ore: 'obsydian', demon: true, timeBonusMs: BIG_BONUS },
 ];
 
 export interface WorldDef {
@@ -114,10 +138,12 @@ export const WORLDS: WorldDef[] = [
   { id: 'mul', name: 'Mnożenie' },
   { id: 'div', name: 'Dzielenie', unlockAfter: 'm9' },
   { id: 'mix', name: 'Mistrz tabliczki', unlockAfter: 'd9' },
+  { id: 'big', name: '× do 15', unlockAfter: 'm9' },
+  { id: 'bigdiv', name: ': do 15', unlockAfter: 'b6' },
 ];
 
 /** Worlds planned for later stages (PLAN.md §4), shown locked on the map. */
-export const SOON = ['Ponad tabliczkę', 'Podzielność', 'Liczby pierwsze', 'NWD i NWW'];
+export const SOON = ['Kwadraty i sześciany', 'Podzielność', 'Liczby pierwsze', 'NWD i NWW'];
 
 export interface Skin {
   id: string;

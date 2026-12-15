@@ -29,6 +29,33 @@ describe('facts', () => {
     expect(div.size).toBe(100);
   });
 
+  it('the worlds up to 15 cover every fact up to 15×15, with one second more per question', () => {
+    const mul = new Set(LEVELS.filter((l) => l.world === 'mul' || l.world === 'big').flatMap(factsForLevel));
+    const div = new Set(LEVELS.filter((l) => l.world === 'div' || l.world === 'bigdiv').flatMap(factsForLevel));
+    for (let a = 1; a <= 15; a++) for (let b = 1; b <= 15; b++) {
+      expect(mul.has(mulId(a, b))).toBe(true);
+      expect(div.has(divId(a * b, a))).toBe(true);
+    }
+    expect(mul.size).toBe(120);
+    expect(div.size).toBe(225);
+    expect(factsForLevel(levelById('b6'))).toHaveLength(120);
+    expect(factsForLevel(levelById('e7'))).toHaveLength(225);
+    expect(factsForLevel(levelById('b4')).map((id) => parseFact(id).answer)).toContain(13 * 14);
+    LEVELS.filter((l) => l.world === 'big' || l.world === 'bigdiv').forEach((l) => expect(l.timeBonusMs).toBe(1000));
+  });
+
+  it('the ×15 world opens after the whole table at Normalny, its division after the whole ×15', () => {
+    const s = newSave();
+    expect(worldUnlocked(s, 'big')).toBe(false);
+    pass(s, 'm9', UNLOCK_NEXT_AT);
+    expect(levelUnlocked(s, 'b1')).toBe(true);
+    expect(levelUnlocked(s, 'b2')).toBe(false);
+    expect(worldUnlocked(s, 'bigdiv')).toBe(false);
+    for (let i = 1; i <= 5; i++) pass(s, `b${i}`, UNLOCK_NEXT_AT);
+    pass(s, 'b6', UNLOCK_NEXT_AT);
+    expect(levelUnlocked(s, 'e1')).toBe(true);
+  });
+
   it('a ×7 level has the ten facts of the 7 table', () => {
     const ids = factsForLevel(levelById('m7'));
     expect(ids).toHaveLength(10);
@@ -45,7 +72,7 @@ describe('facts', () => {
   });
 
   it('distractors are distinct, positive, never the answer, for every fact and many seeds', () => {
-    const all = [...factsForLevel(levelById('x1'))];
+    const all = [...factsForLevel(levelById('x1')), ...factsForLevel(levelById('b6')), ...factsForLevel(levelById('e7'))];
     for (const id of all) for (let seed = 0; seed < 20; seed++) {
       const rng = seeded(seed);
       const ds = distractors(id, 4, rng);

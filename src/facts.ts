@@ -22,10 +22,11 @@ export function divId(product: number, divisor: number): string {
 
 export function factsForLevel(level: LevelDef): string[] {
   const ids = new Set<string>();
-  const addMul = () => level.tables.forEach((t) => range(1, 10).forEach((b) => ids.add(mulId(t, b))));
-  const addDiv = () => level.tables.forEach((t) => range(1, 10).forEach((b) => ids.add(divId(t * b, t))));
-  if (level.world === 'mul') addMul();
-  if (level.world === 'div') addDiv();
+  const [from, to] = level.others ?? [1, 10];
+  const addMul = () => level.tables.forEach((t) => range(from, to).forEach((b) => ids.add(mulId(t, b))));
+  const addDiv = () => level.tables.forEach((t) => range(from, to).forEach((b) => ids.add(divId(t * b, t))));
+  if (level.world === 'mul' || level.world === 'big') addMul();
+  if (level.world === 'div' || level.world === 'bigdiv') addDiv();
   if (level.world === 'mix') {
     addMul();
     addDiv();
@@ -110,7 +111,8 @@ export function choicesFor(q: Question, count: number, rng: Rng): number[] {
 }
 
 function swapDigits(n: number): number {
-  if (n < 10 || n > 99) return -1;
+  if (n < 10 || n > 999) return -1;
+  if (n > 99) return Number(String(n).slice(0, 1) + String(n)[2] + String(n)[1]);
   const s = String(n);
   if (s[0] === s[1] || s[1] === '0') return -1;
   return Number(s[1] + s[0]);
