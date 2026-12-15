@@ -8,7 +8,7 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-15',
     items: [
       'Panel rodzica otwiera stały kod rodzica (podaje go autor gry) zamiast PIN-u ustawianego na telefonie.',
-      'Za zgodą rodzica wyniki mogą trafiać do autora gry (nick, numer urządzenia, wynik biegu). Bez zgody zostają na telefonie.',
+      'Za zgodą rodzica wyniki trafiają do autora gry (nick, numer urządzenia, wynik biegu). Bez zgody zostają na telefonie.',
     ],
   },
   {

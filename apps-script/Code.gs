@@ -1,14 +1,30 @@
+/**
+ * @OnlyCurrentDoc
+ * The line above limits this script's permission to this one spreadsheet (not the whole Drive).
+ */
 // Receives one row per finished run from the game and appends it to the sheet "Wyniki".
 // The same script serves a family's own sheet and the author's sheet (README: "Wyniki w Arkuszu Google",
 // "Panel autora"). The sheet "Gracze" is a summary per child, built by formulas on first use.
 // Optional token in Script Properties (key TOKEN); leave it empty for the author's sheet.
+//
+// Safety: the web app URL is public, so anyone can POST to it. It can only append validated rows to
+// this spreadsheet: there is no doGet (nothing can be read through the URL), rows that do not look
+// like game results are dropped, text cannot become a formula, and appending stops at MAX_ROWS.
 
 const SHEET = 'Wyniki';
 const SUMMARY = 'Gracze';
 const HEADERS = ['Czas', 'Gracz', 'Poziom', 'Stopień', 'Tryb', 'Wynik', 'Seria', 'Z ilu', 'Trafność %', 'Mediana s', 'Pomyłki', 'Sekundy', 'Urządzenie'];
+const MAX_ROWS = 200000;
+const MODES = ['bieg', 'trening', 'powtórka', 'test'];
+const RESULTS = ['zaliczony', 'rozbicie', 'test'];
 
 function doPost(e) {
-  const body = JSON.parse(e.postData.contents);
+  let body;
+  try {
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return ContentService.createTextOutput('bad request');
+  }
   const token = PropertiesService.getScriptProperties().getProperty('TOKEN') || '';
   if (token && body.token !== token) return ContentService.createTextOutput('forbidden');
 
@@ -19,17 +35,28 @@ function doPost(e) {
     sheet.setFrozenRows(1);
   }
   ensureSummary(ss);
+  if (sheet.getLastRow() >= MAX_ROWS) return ContentService.createTextOutput('full');
 
   // Text that starts with = + - @ would become a formula in the sheet; a leading ' keeps it text.
   const text = (v, max) => {
-    const s = String(v == null ? '' : v).slice(0, max || 100);
+    const s = String(v == null ? '' : v).slice(0, max || 60);
     return /^[=+\-@]/.test(s) ? "'" + s : s;
   };
-  const rows = (body.rows || []).slice(0, 100).map((r) => [
-    new Date(r.ts), text(r.player, 30), text(r.level), text(r.tier), text(r.mode), text(r.result),
-    Number(r.reached) || 0, Number(r.length) || 0, Number(r.accuracy) || 0,
-    Math.round((Number(r.medianMs) || 0) / 100) / 10, text(r.missed, 300), Number(r.seconds) || 0, text(r.device, 12),
-  ]);
+  const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0));
+  const now = Date.now();
+  const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 50)
+    .filter((r) => r && typeof r === 'object')
+    .filter((r) => MODES.indexOf(r.mode) >= 0 && RESULTS.indexOf(r.result) >= 0)
+    .filter((r) => !r.device || /^[A-Z0-9]{6}$/.test(String(r.device)))
+    .filter((r) => {
+      const t = new Date(r.ts).getTime();
+      return t > now - 30 * 864e5 && t < now + 864e5; // within the last 30 days, at most a day ahead
+    })
+    .map((r) => [
+      new Date(r.ts), text(r.player, 30), text(r.level), text(r.tier, 20), text(r.mode, 12), text(r.result, 12),
+      num(r.reached, 1000), num(r.length, 1000), num(r.accuracy, 100),
+      Math.round(num(r.medianMs, 600000) / 100) / 10, text(r.missed, 300), num(r.seconds, 36000), text(r.device, 6),
+    ]);
   if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, HEADERS.length).setValues(rows);
   return ContentService.createTextOutput('ok');
 }

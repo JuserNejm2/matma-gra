@@ -376,13 +376,16 @@ describe('Normalny paths (D9)', () => {
 });
 
 describe('sending results', () => {
-  it('nothing goes to the author without a configured URL and the parent consent', async () => {
+  it('rows go to the author only with the parent consent, with the device id', async () => {
     const { enqueue } = await import('../src/remote');
+    const row = { ts: '', player: 'x', level: '', tier: '', mode: '', result: '', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0 };
     const s = newSave();
-    s.settings.shareWithAuthor = true;
-    enqueue(s, { ts: '', player: 'x', level: '', tier: '', mode: '', result: '', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0 });
-    // CENTRAL_URL is empty in this build, so the author's queue stays empty even with consent.
+    enqueue(s, row);
     expect(s.centralQueue).toEqual([]);
+    expect(s.queue).toEqual([]);
+    s.settings.shareWithAuthor = true;
+    enqueue(s, row);
+    expect(s.centralQueue).toEqual([{ ...row, device: s.device }]);
     expect(s.queue).toEqual([]);
   });
 

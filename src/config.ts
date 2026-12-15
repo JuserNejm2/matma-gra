@@ -67,7 +67,7 @@ export const PARENT_CODE_SHA256 = '3271b5f8098ba1a45485433dbed47817932c210966f84
  * The author's results sheet (Apps Script web app, README "Panel autora"). Rows go there only from devices
  * where a parent typed the code and agreed (D10). Empty = sending to the author is off.
  */
-export const CENTRAL_URL = '';
+export const CENTRAL_URL = 'https://script.google.com/macros/s/AKfycbzioUpXW0rCAsOvgw6dskFoW9L9poin0JD3pBfRAB0uLpNSANNj1xjh_tkFmKGyWFg/exec';
 /** In practice mode a crash sends you back to the last checkpoint, every N answers. */
 export const PRACTICE_CHECKPOINT = 5;
 /** Days between review runs of a known level (Mistrz passed). */
