@@ -1,0 +1,436 @@
+// Screens: welcome, map, level sheet, wall, forge, parent panel.
+
+import { LEVELS, MISTRZ, ORES, SKINS, SOON, TIERS, WORLDS, type OreId, type WorldId } from '../config';
+import { divId, factLabel, factsForLevel, mulId, range } from '../facts';
+import { setMuted, unlockAudio } from '../game/audio';
+import {
+  addDays, canCraft, craft, currentStreak, dayKey, dayPassed, dayStat, dueReviews, factLevel, levelKnown, levelState,
+  levelUnlocked, median, newSave, reviewDue, stat, tiersFor, tierUnlocked, weakest, worldUnlocked, type Save,
+} from '../progress';
+import { flush, sendTest } from '../remote';
+import { exportJson, migrate, persist } from '../storage';
+import { cubeHtml, esc, on } from './dom';
+import { startRun } from './run';
+
+let root: HTMLElement;
+let save: Save;
+let world: WorldId = 'mul';
+
+export function mount(el: HTMLElement, s: Save): void {
+  root = el;
+  save = s;
+  setMuted(save.settings.muted);
+  if (!save.nick) welcome();
+  else home();
+}
+
+// ---------- welcome ----------
+
+function welcome(): void {
+  root.innerHTML = `
+    <div class="screen center welcome">
+      <div class="logo">${cubeHtml('#22d3ee', '#0e7490', '#22d3ee', 72)}</div>
+      <h1>Tabliczkowy Bieg</h1>
+      <p class="lead">Kostka biegnie w rytm muzyki. Każda przeszkoda to działanie — odpowiedz, zanim w nią wjedziesz!</p>
+      <label class="field">Jak mam Cię nazywać?<input data-ref="nick" maxlength="16" autocomplete="off" placeholder="Twój nick"></label>
+      <button class="big-btn" data-act="start">Gramy!</button>
+    </div>`;
+  const input = root.querySelector<HTMLInputElement>('[data-ref=nick]')!;
+  const go = () => {
+    const nick = input.value.trim();
+    if (!nick) return input.focus();
+    unlockAudio();
+    save.nick = nick;
+    persist(save);
+    home();
+  };
+  root.querySelector('[data-act=start]')!.addEventListener('click', go);
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+}
+
+// ---------- home / map ----------
+
+function home(): void {
+  const day = dayKey();
+  if (!worldUnlocked(save, world)) world = 'mul';
+  const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
+  const streak = currentStreak(save, day);
+  const due = dueReviews(save, day);
+  const passedToday = dayPassed(save, day);
+  const d = dayStat(save, day);
+  const totalOre = Object.values(save.ores).reduce((a, b) => a + (b ?? 0), 0);
+  const levels = LEVELS.filter((l) => l.world === world);
+
+  const dayText = passedToday
+    ? '🔥 Dzień zaliczony! Możesz grać dalej dla bloków i rekordów.'
+    : [
+        d.known ? '✓ bieg Mistrz zaliczony' : '• zalicz dziś jeden bieg na stopniu <b>Mistrz</b>',
+        due.length ? `• powtórki: <b>${due.map((id) => LEVELS.find((l) => l.id === id)!.title).join(', ')}</b>` : '',
+      ].filter(Boolean).join('<br>');
+
+  root.innerHTML = `
+    <div class="screen home">
+      <header class="top">
+        <div class="me">${cubeHtml(skin.fill, skin.inner, skin.glow, 30)}<b>${esc(save.nick)}</b></div>
+        <div class="stats">
+          <span class="chip" title="Seria dni">🔥 ${streak}</span>
+          <span class="chip" title="Bloki">🧱 ${totalOre}</span>
+          <button class="icon-btn" data-act="mute" aria-label="Dźwięk">${save.settings.muted ? '🔇' : '🔊'}</button>
+        </div>
+      </header>
+      <section class="day ${passedToday ? 'done' : ''}">
+        <div class="day-title">Zadanie dnia</div>
+        <div>${dayText}</div>
+      </section>
+      <nav class="tabs">
+        ${WORLDS.map((w) => {
+          const open = worldUnlocked(save, w.id as WorldId);
+          return `<button class="tab ${w.id === world ? 'active' : ''}" data-world="${w.id}" ${open ? '' : 'disabled'}>${open ? '' : '🔒 '}${w.name}</button>`;
+        }).join('')}
+      </nav>
+      <div class="path">
+        ${levels.map((l, i) => levelNode(l.id, i)).join('')}
+      </div>
+      <div class="soon">
+        <div class="soon-title">Następne światy</div>
+        ${SOON.map((n) => `<span class="chip dim">🔒 ${n}</span>`).join('')}
+      </div>
+      <footer class="bottom">
+        <button class="nav-btn" data-act="wall">🧱<span>Ściana</span></button>
+        <button class="nav-btn" data-act="forge">⚒️<span>Kuźnia</span></button>
+        <button class="nav-btn" data-act="parent">👤<span>Rodzic</span></button>
+      </footer>
+    </div>`;
+
+  on(root, '[data-world]', (el) => {
+    world = el.dataset.world as WorldId;
+    home();
+  });
+  on(root, '[data-level]', (el) => levelSheet(el.dataset.level!));
+  on(root, '[data-act=mute]', () => {
+    save.settings.muted = !save.settings.muted;
+    setMuted(save.settings.muted);
+    persist(save);
+    home();
+  });
+  on(root, '[data-act=wall]', () => wall());
+  on(root, '[data-act=forge]', () => forge());
+  on(root, '[data-act=parent]', () => parentGate());
+}
+
+function levelNode(id: string, i: number): string {
+  const l = LEVELS.find((x) => x.id === id)!;
+  const open = levelUnlocked(save, id);
+  const s = levelState(save, id);
+  const known = levelKnown(save, id);
+  const due = reviewDue(save, id, dayKey());
+  const tiers = tiersFor(l);
+  const pips = tiers.map((t) => `<i class="${s.passed >= t ? 'on' : ''}" style="--c:${TIERS[t].color}"></i>`).join('');
+  const side = i % 2 === 0 ? 'left' : 'right';
+  return `
+    <button class="node ${side} ${open ? '' : 'locked'} ${known ? 'known' : ''} ${l.demon ? 'boss' : ''}" data-level="${id}" ${open ? '' : 'disabled'}
+      style="--ore:${ORES[l.ore].color}">
+      <span class="node-title">${open ? '' : '🔒 '}${esc(l.title)}</span>
+      <span class="pips">${pips}</span>
+      ${known ? '<span class="badge">👑</span>' : ''}
+      ${due ? '<span class="badge due">🔁</span>' : ''}
+      ${s.refresh ? '<span class="badge due">!</span>' : ''}
+    </button>`;
+}
+
+// ---------- level sheet ----------
+
+function levelSheet(id: string): void {
+  const l = LEVELS.find((x) => x.id === id)!;
+  const s = levelState(save, id);
+  const tiers = tiersFor(l);
+  const due = reviewDue(save, id, dayKey());
+  let selected = due || s.refresh
+    ? MISTRZ
+    : tiers.find((t) => tierUnlocked(save, id, t) && s.passed < t) ?? Math.max(...tiers.filter((t) => tierUnlocked(save, id, t)));
+
+  const render = () => {
+    const sheet = document.createElement('div');
+    sheet.className = 'sheet-wrap';
+    sheet.innerHTML = `
+      <div class="sheet" style="--ore:${ORES[l.ore].color}">
+        <div class="sheet-head">
+          <div><div class="sheet-title">${esc(l.title)}</div><div class="hint">${factsForLevel(l).length} działań · ruda: ${ORES[l.ore].name}</div></div>
+          <button class="icon-btn" data-act="close">✕</button>
+        </div>
+        ${due ? '<div class="note">🔁 Czas na powtórkę: zalicz Mistrza, żeby to zostało w głowie.</div>' : ''}
+        ${s.refresh ? '<div class="note">! Powtórka nie wyszła — zalicz Mistrza jeszcze raz.</div>' : ''}
+        <div class="tiers">
+          ${tiers.map((t) => {
+            const T = TIERS[t];
+            const open = tierUnlocked(save, id, t);
+            const best = Math.round((s.best[t] ?? 0) * 100);
+            const mode = T.mode === 'typed' ? 'wpisujesz' : `wybór z ${T.mode === 'choice3' ? 3 : 5}`;
+            return `
+              <button class="tier ${t === selected ? 'sel' : ''} ${open ? '' : 'locked'}" data-tier="${t}" ${open ? '' : 'disabled'} style="--c:${T.color}">
+                <span class="tier-name">${open ? '' : '🔒 '}${T.name}${T.known ? ' 👑' : ''}</span>
+                <span class="tier-rule">${mode} · ${T.timeMs / 1000} s · ${T.runLength} z rzędu</span>
+                <span class="tier-best">${s.passed >= t ? '✓' : best ? `${best}%` : ''}</span>
+              </button>`;
+          }).join('')}
+        </div>
+        <div class="row">
+          <button class="big-btn" data-act="play">Graj</button>
+          <button class="big-btn ghost" data-act="practice">Trening</button>
+        </div>
+      </div>`;
+    document.querySelector('.sheet-wrap')?.remove();
+    document.body.appendChild(sheet);
+    const close = () => sheet.remove();
+    sheet.addEventListener('click', (e) => e.target === sheet && close());
+    on(sheet, '[data-act=close]', close);
+    on(sheet, '[data-tier]', (el) => {
+      selected = Number(el.dataset.tier);
+      render();
+    });
+    const play = (practice: boolean) => {
+      close();
+      unlockAudio();
+      run(id, selected, practice);
+    };
+    on(sheet, '[data-act=play]', () => play(false));
+    on(sheet, '[data-act=practice]', () => play(true));
+  };
+  render();
+}
+
+function run(levelId: string, tier: number, practice: boolean): void {
+  const level = LEVELS.find((l) => l.id === levelId)!;
+  startRun(root, {
+    save, level, tier, practice,
+    onExit: () => home(),
+    onNextTier: (t) => run(levelId, t, false),
+  });
+}
+
+// ---------- the wall (mastery map) ----------
+
+const WALL_COLORS = ['#1e1b3a', '#b91c1c', '#ca8a04', '#16a34a', '#22d3ee'];
+const WALL_NAMES = ['jeszcze nie było', 'są pomyłki', 'dobrze', 'dobrze i szybko', 'na pamięć'];
+
+function wallGrid(kind: 'mul' | 'div'): string {
+  const head = `<div class="wcell head">${kind === 'mul' ? '×' : ':'}</div>${range(1, 10).map((b) => `<div class="wcell head">${b}</div>`).join('')}`;
+  const rows = range(1, 10).map((a) => {
+    const cells = range(1, 10).map((b) => {
+      // Multiplication: row a, column b. Division: row = divisor a, column = quotient b, so (a·b) : a = b.
+      const id = kind === 'mul' ? mulId(a, b) : divId(a * b, a);
+      const lv = factLevel(save, id);
+      return `<button class="wcell l${lv}" data-fact="${id}" style="--c:${WALL_COLORS[lv]}">${lv ? a * b : ''}</button>`;
+    }).join('');
+    return `<div class="wcell head">${a}</div>${cells}`;
+  }).join('');
+  return `<div class="wall-grid">${head}${rows}</div>`;
+}
+
+function wallLegend(): string {
+  return `<div class="legend">${WALL_NAMES.map((n, i) => `<span><i style="background:${WALL_COLORS[i]}"></i>${n}</span>`).join('')}</div>`;
+}
+
+function factInfo(id: string): string {
+  const s = stat(save, id);
+  if (!s.seen) return `${factLabel(id)} — jeszcze nie było`;
+  const med = median(s.last.filter((a) => a.ok).map((a) => a.ms));
+  return `${factLabel(id)} · odpowiedzi: ${s.seen}, dobrze: ${s.correct}${med ? ` · zwykle ${(med / 1000).toFixed(1)} s` : ''}`;
+}
+
+function wall(kind: 'mul' | 'div' = 'mul', back: () => void = home): void {
+  const known = (k: 'mul' | 'div') => range(1, 10).flatMap((a) => range(1, 10).map((b) => (k === 'mul' ? mulId(a, b) : divId(a * b, a))));
+  // Counted per cell of the 10×10 wall (7×8 and 8×7 are two cells), as the child sees it.
+  const cells = known(kind);
+  const count = cells.filter((id) => factLevel(save, id) === 4).length;
+  const total = cells.length;
+  root.innerHTML = `
+    <div class="screen">
+      <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Twoja ściana</h2><span></span></header>
+      <p class="hint center">Każde działanie umiane na pamięć to świecący blok. Zbuduj całą ścianę!</p>
+      <nav class="tabs">
+        <button class="tab ${kind === 'mul' ? 'active' : ''}" data-kind="mul">Mnożenie</button>
+        <button class="tab ${kind === 'div' ? 'active' : ''}" data-kind="div">Dzielenie</button>
+      </nav>
+      <div class="wall-count">${count} / ${total} na pamięć</div>
+      ${wallGrid(kind)}
+      <div class="fact-info hint center" data-ref="info">Dotknij bloku, żeby zobaczyć szczegóły.</div>
+      ${wallLegend()}
+    </div>`;
+  on(root, '[data-act=back]', back);
+  on(root, '[data-kind]', (el) => wall(el.dataset.kind as 'mul' | 'div', back));
+  on(root, '[data-fact]', (el) => {
+    root.querySelector('[data-ref=info]')!.textContent = factInfo(el.dataset.fact!);
+  });
+}
+
+// ---------- forge (skins from ores) ----------
+
+function forge(): void {
+  root.innerHTML = `
+    <div class="screen">
+      <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Kuźnia</h2><span></span></header>
+      <p class="hint center">Bloki zdobywasz w biegach. Każdy poziom daje swoją rudę.</p>
+      <div class="ores">
+        ${(Object.keys(ORES) as OreId[]).map((o) => `
+          <div class="ore"><span class="ore-block" style="--c:${ORES[o].color}"></span><b>${save.ores[o] ?? 0}</b><small>${ORES[o].name}</small></div>`).join('')}
+      </div>
+      <div class="skins">
+        ${SKINS.map((s) => {
+          const owned = save.skins.includes(s.id);
+          const recipe = Object.entries(s.recipe).map(([o, n]) => `${n} ${ORES[o as OreId].name}`).join(' + ') || 'za darmo';
+          return `
+            <div class="skin ${save.skin === s.id ? 'sel' : ''}">
+              ${cubeHtml(s.fill, s.inner, s.glow, 46)}
+              <div class="skin-text"><b>${s.name}</b><small>${owned ? 'masz' : recipe}</small></div>
+              ${owned
+                ? `<button class="small-btn" data-pick="${s.id}" ${save.skin === s.id ? 'disabled' : ''}>${save.skin === s.id ? 'wybrana' : 'wybierz'}</button>`
+                : `<button class="small-btn" data-craft="${s.id}" ${canCraft(save, s.id) ? '' : 'disabled'}>wykuj</button>`}
+            </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  on(root, '[data-act=back]', home);
+  on(root, '[data-pick]', (el) => {
+    save.skin = el.dataset.pick!;
+    persist(save);
+    forge();
+  });
+  on(root, '[data-craft]', (el) => {
+    if (craft(save, el.dataset.craft!)) persist(save);
+    forge();
+  });
+}
+
+// ---------- parent panel ----------
+
+function parentGate(): void {
+  const setting = !save.settings.pin;
+  root.innerHTML = `
+    <div class="screen center">
+      <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Panel rodzica</h2><span></span></header>
+      <p class="lead">${setting ? 'Ustaw 4-cyfrowy PIN rodzica.' : 'Podaj PIN rodzica.'}</p>
+      <input class="pin" data-ref="pin" inputmode="numeric" maxlength="4" type="password" autocomplete="off">
+      <button class="big-btn" data-act="ok">OK</button>
+      <p class="hint" data-ref="msg"></p>
+    </div>`;
+  const input = root.querySelector<HTMLInputElement>('[data-ref=pin]')!;
+  const msg = root.querySelector<HTMLElement>('[data-ref=msg]')!;
+  input.focus();
+  const ok = () => {
+    const v = input.value.trim();
+    if (!/^\d{4}$/.test(v)) {
+      msg.textContent = 'PIN to 4 cyfry.';
+      return;
+    }
+    if (setting) {
+      save.settings.pin = v;
+      persist(save);
+      parent();
+    } else if (v === save.settings.pin) parent();
+    else {
+      msg.textContent = 'Zły PIN.';
+      input.value = '';
+    }
+  };
+  on(root, '[data-act=ok]', ok);
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && ok());
+  on(root, '[data-act=back]', home);
+}
+
+function parent(): void {
+  const today = dayKey();
+  const days = range(0, 13).map((i) => addDays(today, -i));
+  const weak = weakest(save, 10);
+  const known = LEVELS.filter((l) => levelKnown(save, l.id)).map((l) => l.title);
+  root.innerHTML = `
+    <div class="screen parent">
+      <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Panel rodzica</h2><span></span></header>
+
+      <section class="card">
+        <h3>Ostatnie 14 dni</h3>
+        <table class="days">
+          <tr><th>Dzień</th><th>Minuty</th><th>Biegi</th><th>Zaliczone</th><th>Dzień</th></tr>
+          ${days.map((d) => {
+            const s = dayStat(save, d);
+            return `<tr class="${s.runs ? '' : 'dim'}"><td>${d.slice(5)}</td><td>${Math.round(s.ms / 60000)}</td><td>${s.runs}</td><td>${s.passedRuns}</td><td>${s.known && dueReviewsDone(d) ? '✓' : ''}</td></tr>`;
+          }).join('')}
+        </table>
+        <p class="hint">Seria: ${currentStreak(save, today)} dni. Poziomy na pamięć: ${known.length ? esc(known.join(', ')) : 'jeszcze żaden'}.</p>
+      </section>
+
+      <section class="card">
+        <h3>Najsłabsze działania</h3>
+        ${weak.length ? `<ol class="weak">${weak.map((w) => `<li>${esc(factLabel(w.id))} <small>pomyłki: ${w.errors}${w.medianMs ? ` · zwykle ${(w.medianMs / 1000).toFixed(1)} s` : ''}</small></li>`).join('')}</ol>` : '<p class="hint">Na razie brak.</p>'}
+        <button class="small-btn" data-act="wall">Pokaż ściany ×  i  :</button>
+      </section>
+
+      <section class="card">
+        <h3>Wyniki zdalnie (Arkusz Google)</h3>
+        <p class="hint">Adres skryptu Apps Script (instrukcja w README repozytorium). Zapisany tylko na tym urządzeniu.</p>
+        <label class="field">URL<input data-ref="url" value="${esc(save.settings.remoteUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+        <label class="field">Token<input data-ref="token" value="${esc(save.settings.remoteToken)}" autocomplete="off"></label>
+        <div class="row"><button class="small-btn" data-act="saveRemote">Zapisz</button><button class="small-btn" data-act="test">Wyślij test</button></div>
+        <p class="hint" data-ref="rmsg">W kolejce do wysłania: ${save.queue.length}</p>
+      </section>
+
+      <section class="card">
+        <h3>Kopia i ustawienia</h3>
+        <div class="row">
+          <button class="small-btn" data-act="export">Eksport JSON</button>
+          <label class="small-btn file">Import JSON<input type="file" accept="application/json" data-ref="import" hidden></label>
+        </div>
+        <label class="field">Nick gracza<input data-ref="nick" value="${esc(save.nick)}" maxlength="16"></label>
+        <div class="row"><button class="small-btn" data-act="saveNick">Zapisz nick</button><button class="small-btn danger" data-act="reset">Wyczyść postęp</button></div>
+      </section>
+    </div>`;
+
+  const val = (ref: string) => root.querySelector<HTMLInputElement>(`[data-ref=${ref}]`)!.value.trim();
+  const rmsg = root.querySelector<HTMLElement>('[data-ref=rmsg]')!;
+  on(root, '[data-act=back]', home);
+  on(root, '[data-act=wall]', () => wall('mul', parent));
+  on(root, '[data-act=saveRemote]', () => {
+    save.settings.remoteUrl = val('url');
+    save.settings.remoteToken = val('token');
+    persist(save);
+    rmsg.textContent = 'Zapisane.';
+    void flush(save, persist);
+  });
+  on(root, '[data-act=test]', async () => {
+    save.settings.remoteUrl = val('url');
+    save.settings.remoteToken = val('token');
+    persist(save);
+    rmsg.textContent = (await sendTest(save)) ? 'Wysłane — sprawdź, czy w arkuszu pojawił się wiersz TEST.' : 'Nie udało się wysłać (sprawdź adres i sieć).';
+  });
+  on(root, '[data-act=export]', () => exportJson(save));
+  root.querySelector<HTMLInputElement>('[data-ref=import]')!.addEventListener('change', async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const data = migrate(JSON.parse(await file.text()));
+      if (!confirm('Zastąpić obecny postęp zapisem z pliku?')) return;
+      // Keep this device's settings (sheet URL, token, PIN) and its unsent rows.
+      Object.assign(save, data, { settings: save.settings, queue: save.queue });
+      persist(save);
+      parent();
+    } catch (err) {
+      alert(`Nie udało się wczytać: ${(err as Error).message}`);
+    }
+  });
+  on(root, '[data-act=saveNick]', () => {
+    if (val('nick')) save.nick = val('nick');
+    persist(save);
+    parent();
+  });
+  on(root, '[data-act=reset]', () => {
+    if (!confirm('Na pewno wyczyścić cały postęp? Tego nie da się cofnąć (chyba że masz eksport JSON).')) return;
+    const keep = save.settings;
+    Object.assign(save, newSave(), { settings: keep });
+    persist(save);
+    welcome();
+  });
+}
+
+function dueReviewsDone(day: string): boolean {
+  return day !== dayKey() || dayPassed(save, day);
+}
