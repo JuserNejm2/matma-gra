@@ -4,6 +4,16 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.6',
+    date: '2026-12-15',
+    items: [
+      'Nowe światy: ×10 ×100 (także ułamki dziesiętne), Reszta (dzielenie z resztą), Zaokrąglanie, Ułamki (skracanie, rozszerzanie, całości, na dziesiętne), Ujemne (dodawanie i odejmowanie do 20), Kolejność działań.',
+      'Klawiatura w grze ma przecinek i minus tam, gdzie są potrzebne.',
+      'Nowe ⚙️ Ustawienia: dźwięk i wysyłanie danych do autora gry (domyślnie włączone, można wyłączyć).',
+      'Gra wysyła autorowi także dane techniczne (wersja, typ telefonu, błędy) i szczegóły odpowiedzi, żeby lepiej stroić trudność.',
+    ],
+  },
+  {
     version: '0.5',
     date: '2026-12-15',
     items: [

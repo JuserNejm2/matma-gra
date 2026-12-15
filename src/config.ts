@@ -1,7 +1,7 @@
 // All tunable game rules live here: tiers, levels, unlock rules, rewards, skins.
 // Plan: PLAN.md §3.2 (tiers, decision D6) and §4 (worlds).
 
-import { factorize, gcd, isPrime, lcm, range, seeded, shuffle } from './numbers';
+import { clean, evaluate, factorize, gcd, isPrime, lcm, range, seeded, shuffle } from './numbers';
 
 export type AnswerMode = 'choice3' | 'choice4' | 'choice5' | 'typed';
 
@@ -75,7 +75,9 @@ export const REVIEW_INTERVALS = [1, 3, 7, 14, 30];
 /** An answer counts as fast (automatic recall) at or under this time. */
 export const FAST_MS = 3000;
 
-export type WorldId = 'mul' | 'div' | 'mix' | 'big' | 'bigdiv' | 'pow' | 'dvw' | 'prw' | 'gcw';
+export type WorldId =
+  | 'mul' | 'div' | 'mix' | 'big' | 'bigdiv' | 'pow' | 'dvw' | 'prw' | 'gcw'
+  | 'ten' | 'rem' | 'rnd' | 'frac' | 'neg' | 'ord';
 /** Answer mode that replaces the tier's mode on a level: yes/no buttons, or splitting into prime factors. */
 export type LevelMode = 'yesno' | 'factor';
 export type OreId =
@@ -110,6 +112,8 @@ export interface LevelDef {
   /** Explicit fact ids (worlds beyond × and :). When set, tables/others are ignored. */
   facts?: string[];
   mode?: LevelMode;
+  /** Extra keys on the keypad: decimal comma, minus sign. */
+  keys?: (',' | '−')[];
 }
 
 const ALL = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -183,6 +187,110 @@ function pairPool(seed: number, count: number, lo: number, hi: number, kind: 'gc
 }
 
 const smallFactors = (n: number) => factorize(n).filter((p) => p > 10).length <= 1;
+
+/** count distinct ids from make(rng), deterministic per seed. */
+function pool(seed: number, count: number, make: (rng: () => number) => string | null): string[] {
+  const rng = seeded(seed);
+  const out = new Set<string>();
+  for (let guard = 0; out.size < count && guard < 20000; guard++) {
+    const id = make(rng);
+    if (id) out.add(id);
+  }
+  return [...out];
+}
+const pick = <T>(rng: () => number, list: T[]): T => list[Math.floor(rng() * list.length)];
+const int = (rng: () => number, lo: number, hi: number) => lo + Math.floor(rng() * (hi - lo + 1));
+const POW10 = [10, 100, 1000];
+
+// ×/: by 10, 100, 1000 (II.3, V.2)
+const tenMulNat = pool(21, 30, (r) => `s:m:${int(r, 2, 99)}:${pick(r, POW10)}`);
+const tenDivNat = pool(22, 30, (r) => {
+  const k = pick(r, POW10);
+  return `s:d:${int(r, 2, 99) * k}:${k}`;
+});
+const tenMulDec = pool(23, 30, (r) => {
+  const a = clean(int(r, 1, 999) / pick(r, [10, 100]));
+  return Number.isInteger(a) ? null : `s:m:${a}:${pick(r, POW10)}`;
+});
+const tenDivDec = pool(24, 30, (r) => {
+  const a = pick(r, [int(r, 1, 99), clean(int(r, 11, 99) / 10)]);
+  const k = pick(r, POW10);
+  return Number.isInteger(clean(a / k)) || String(clean(a / k)).length > 6 ? null : `s:d:${a}:${k}`;
+});
+
+// Division with remainder (II.15)
+const remPool = (seed: number, count: number, nLo: number, nHi: number, dLo: number, dHi: number) =>
+  pool(seed, count, (r) => {
+    const d = int(r, dLo, dHi);
+    const n = int(r, nLo, nHi);
+    if (n % d === 0 || n < d) return null;
+    return `${r() < 0.5 ? 'rq' : 'rr'}:${n}:${d}`;
+  });
+
+// Rounding (I.4)
+const roundPool = (seed: number, count: number, lo: number, hi: number, k: number) =>
+  pool(seed, count, (r) => {
+    const n = int(r, lo, hi);
+    return n % k === 0 ? null : `rd:${n}:${k}`;
+  });
+
+// Fractions (IV.3–IV.9)
+const fracSimplify = pool(31, 25, (r) => {
+  const b = int(r, 4, 36);
+  const a = int(r, 2, b - 1);
+  return gcd(a, b) > 1 ? `fs:${a}:${b}` : null;
+});
+const fracExpand = pool(32, 25, (r) => {
+  const b = int(r, 2, 10);
+  const a = int(r, 1, b - 1);
+  return gcd(a, b) === 1 ? `fe:${a}:${b}:${int(r, 2, 6)}` : null;
+});
+const fracWhole = pool(33, 30, (r) => {
+  const b = int(r, 2, 9);
+  const a = int(r, b + 1, b * 9);
+  return a % b === 0 ? null : `${r() < 0.5 ? 'fw' : 'fr'}:${a}:${b}`;
+});
+const fracDecimal = pool(34, 25, (r) => {
+  const b = pick(r, [2, 4, 5, 10, 20, 25, 50, 100]);
+  const a = int(r, 1, b - 1);
+  return gcd(a, b) === 1 || b === 10 || b === 100 ? `fd:${a}:${b}` : null;
+});
+
+// Integers (III.5): ± in a range
+const intPool = (seed: number, count: number, lim: number, ops: string[]) =>
+  pool(seed, count, (r) => {
+    const a = int(r, -lim, lim);
+    const b = int(r, -lim, lim);
+    const op = pick(r, ops);
+    const res = op === 'p' ? a + b : a - b;
+    if (a >= 0 && b >= 0 && res >= 0) return null; // at least one negative number somewhere
+    return Math.abs(res) <= lim * 2 ? `z:${op}:${a}:${b}` : null;
+  });
+
+// Order of operations (II.9); every result a whole number ≥ 0
+const exprPool = (seed: number, count: number, patterns: ((r: () => number) => string)[]) =>
+  pool(seed, count, (r) => {
+    const e = pick(r, patterns)(r);
+    try {
+      const v = evaluate(e);
+      return Number.isInteger(v) && v >= 0 && v <= 400 ? `o:${e}` : null;
+    } catch {
+      return null;
+    }
+  });
+const n = (r: () => number, lo = 2, hi = 9) => int(r, lo, hi);
+const ordNoBrackets = exprPool(41, 25, [
+  (r) => `${n(r)}p${n(r)}x${n(r)}`, (r) => `${n(r)}x${n(r)}p${n(r)}`, (r) => `${n(r, 20, 60)}m${n(r)}x${n(r)}`,
+  (r) => { const c = n(r); return `${n(r)}p${c * n(r)}d${c}`; }, (r) => `${n(r)}x${n(r)}m${n(r)}x${n(r)}`,
+]);
+const ordBrackets = exprPool(42, 25, [
+  (r) => `L${n(r)}p${n(r)}Rx${n(r)}`, (r) => `${n(r)}xL${n(r, 6, 15)}m${n(r)}R`, (r) => { const c = n(r); return `L${c * n(r)}p${c}Rd${c}`; },
+  (r) => `${n(r, 30, 90)}mL${n(r)}p${n(r)}Rx${n(r, 2, 4)}`, (r) => `L${n(r, 10, 20)}m${n(r)}RxL${n(r)}p${n(r)}R`,
+]);
+const ordPowers = exprPool(43, 20, [
+  (r) => `${n(r)}sp${n(r)}`, (r) => `L${n(r, 1, 5)}p${n(r, 1, 5)}Rs`, (r) => `${n(r, 2, 5)}x${n(r)}s`,
+  (r) => `${n(r)}sm${n(r)}x${n(r)}`, (r) => `${n(r, 2, 4)}s+${n(r, 2, 4)}s`.replace('+', 'p'),
+]);
 
 // Order from the research (PLAN.md §2): easy anchors first, ×6 ×7 ×8 last.
 const GROUPS: { tables: number[]; ore: OreId }[] = [
@@ -261,6 +369,43 @@ export const LEVELS: LevelDef[] = [
       ...pairPool(16, 15, 100, 400, 'lcm', (a, b) => gcd(a, b) > 10 && lcm(a, b) <= 9999 && smallFactors(a) && smallFactors(b)),
     ],
   },
+
+  // ×/: by 10, 100, 1000
+  { id: 't1', world: 'ten', title: '× 10, 100, 1000', tables: [], facts: tenMulNat, ore: 'kamien', timeBonusMs: 1000 },
+  { id: 't2', world: 'ten', title: ': 10, 100, 1000', tables: [], facts: tenDivNat, ore: 'miedz', timeBonusMs: 1000 },
+  { id: 't3', world: 'ten', title: 'Dziesiętne ×', tables: [], facts: tenMulDec, ore: 'zloto', timeBonusMs: 3000, keys: [','] },
+  { id: 't4', world: 'ten', title: 'Dziesiętne :', tables: [], facts: tenDivDec, ore: 'lazuryt', timeBonusMs: 3000, keys: [','] },
+  { id: 't5', world: 'ten', title: 'Wszystko × i : 10, 100, 1000', tables: [], facts: [...tenMulNat, ...tenDivNat, ...tenMulDec, ...tenDivDec], ore: 'obsydian', demon: true, timeBonusMs: 3000, keys: [','] },
+
+  // Division with remainder
+  { id: 'q1', world: 'rem', title: 'Reszta w tabliczce', tables: [], facts: remPool(51, 30, 10, 89, 2, 9), ore: 'zelazo', timeBonusMs: 3000 },
+  { id: 'q2', world: 'rem', title: 'Reszta do 150', tables: [], facts: remPool(52, 30, 40, 150, 3, 12), ore: 'rubin', timeBonusMs: 4000 },
+  { id: 'q3', world: 'rem', title: 'Mistrz reszty', tables: [], facts: [...remPool(51, 30, 10, 89, 2, 9), ...remPool(52, 30, 40, 150, 3, 12)], ore: 'obsydian', demon: true, timeBonusMs: 4000 },
+
+  // Rounding
+  { id: 'n1', world: 'rnd', title: 'Do dziesiątek', tables: [], facts: roundPool(61, 25, 11, 999, 10), ore: 'kamien', timeBonusMs: 2000 },
+  { id: 'n2', world: 'rnd', title: 'Do setek', tables: [], facts: roundPool(62, 25, 101, 9999, 100), ore: 'zloto', timeBonusMs: 2000 },
+  { id: 'n3', world: 'rnd', title: 'Do tysięcy', tables: [], facts: roundPool(63, 25, 1001, 99999, 1000), ore: 'diament', timeBonusMs: 3000 },
+  { id: 'n4', world: 'rnd', title: 'Zaokrąglanie — mistrz', tables: [], facts: [...roundPool(61, 25, 11, 999, 10), ...roundPool(62, 25, 101, 9999, 100), ...roundPool(63, 25, 1001, 99999, 1000)], ore: 'obsydian', demon: true, timeBonusMs: 3000 },
+
+  // Fractions
+  { id: 'u1', world: 'frac', title: 'Skracanie', tables: [], facts: fracSimplify, ore: 'miedz', timeBonusMs: 3000 },
+  { id: 'u2', world: 'frac', title: 'Rozszerzanie', tables: [], facts: fracExpand, ore: 'zelazo', timeBonusMs: 3000 },
+  { id: 'u3', world: 'frac', title: 'Całości', tables: [], facts: fracWhole, ore: 'zloto', timeBonusMs: 3000 },
+  { id: 'u4', world: 'frac', title: 'Na dziesiętne', tables: [], facts: fracDecimal, ore: 'lazuryt', timeBonusMs: 3000, keys: [','] },
+  { id: 'u5', world: 'frac', title: 'Ułamki — mistrz', tables: [], facts: [...fracSimplify, ...fracExpand, ...fracWhole, ...fracDecimal], ore: 'obsydian', demon: true, timeBonusMs: 4000, keys: [','] },
+
+  // Integers
+  { id: 'z1', world: 'neg', title: 'Dodawanie do 10', tables: [], facts: intPool(71, 25, 10, ['p']), ore: 'kamien', timeBonusMs: 1000, keys: ['−'] },
+  { id: 'z2', world: 'neg', title: 'Odejmowanie do 10', tables: [], facts: intPool(72, 25, 10, ['m']), ore: 'wegiel', timeBonusMs: 1000, keys: ['−'] },
+  { id: 'z3', world: 'neg', title: '+ i − do 20', tables: [], facts: intPool(73, 30, 20, ['p', 'm']), ore: 'rubin', timeBonusMs: 2000, keys: ['−'] },
+  { id: 'z4', world: 'neg', title: 'Ujemne — mistrz', tables: [], facts: [...intPool(71, 25, 10, ['p']), ...intPool(72, 25, 10, ['m']), ...intPool(73, 30, 20, ['p', 'm'])], ore: 'obsydian', demon: true, timeBonusMs: 2000, keys: ['−'] },
+
+  // Order of operations
+  { id: 'k1', world: 'ord', title: 'Najpierw × i :', tables: [], facts: ordNoBrackets, ore: 'miedz', timeBonusMs: 5000 },
+  { id: 'k2', world: 'ord', title: 'Nawiasy', tables: [], facts: ordBrackets, ore: 'zloto', timeBonusMs: 6000 },
+  { id: 'k3', world: 'ord', title: 'Z potęgami', tables: [], facts: ordPowers, ore: 'diament', timeBonusMs: 6000 },
+  { id: 'k4', world: 'ord', title: 'Kolejność — mistrz', tables: [], facts: [...ordNoBrackets, ...ordBrackets, ...ordPowers], ore: 'obsydian', demon: true, timeBonusMs: 7000 },
 ];
 
 export interface WorldDef {
@@ -280,6 +425,12 @@ export const WORLDS: WorldDef[] = [
   { id: 'dvw', name: 'Podzielność', unlockAfter: 'd9' },
   { id: 'prw', name: 'Pierwsze', unlockAfter: 'v4' },
   { id: 'gcw', name: 'NWD i NWW', unlockAfter: 'r4' },
+  { id: 'ten', name: '×10 ×100', unlockAfter: 'm9' },
+  { id: 'rem', name: 'Reszta', unlockAfter: 'd9' },
+  { id: 'rnd', name: 'Zaokrąglanie', unlockAfter: 'm9' },
+  { id: 'frac', name: 'Ułamki', unlockAfter: 'd9' },
+  { id: 'neg', name: 'Ujemne', unlockAfter: 'm9' },
+  { id: 'ord', name: 'Kolejność', unlockAfter: 'd9' },
 ];
 
 /** How each world opens, in the child's words (map hint and the rules page). */
@@ -291,7 +442,7 @@ export function unlockHint(world: WorldDef): string {
 }
 
 /** Worlds planned for later stages (PLAN.md §4), shown locked on the map. */
-export const SOON = ['Ułamki', 'Liczby ujemne', 'Kolejność działań'];
+export const SOON: string[] = [];
 
 export interface Skin {
   id: string;

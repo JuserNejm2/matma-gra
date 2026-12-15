@@ -11,6 +11,7 @@ import {
 import { centralAvailable, flush, sendTest } from '../remote';
 import { exportJson, migrate, persist } from '../storage';
 import { cubeHtml, esc, on } from './dom';
+import { APP_VERSION } from '../telemetry';
 import { startRun } from './run';
 
 let root: HTMLElement;
@@ -33,8 +34,9 @@ function welcome(): void {
       <div class="logo">${cubeHtml('#22d3ee', '#0e7490', '#22d3ee', 72)}</div>
       <h1>Tabliczkowy Bieg</h1>
       <p class="lead">Kostka biegnie w rytm muzyki. Każda przeszkoda to działanie — odpowiedz, zanim w nią wjedziesz!</p>
-      <label class="field">Jak mam Cię nazywać?<input data-ref="nick" maxlength="16" autocomplete="off" placeholder="Twój nick"></label>
+      <label class="field">Jak mam Cię nazywać?<input data-ref="nick" maxlength="16" autocomplete="off" placeholder="Twój nick (bez nazwiska)"></label>
       <button class="big-btn" data-act="start">Gramy!</button>
+      <p class="hint privacy">${SHARE_NOTICE} Można to wyłączyć w ⚙️ Ustawieniach.</p>
     </div>`;
   const input = root.querySelector<HTMLInputElement>('[data-ref=nick]')!;
   const go = () => {
@@ -78,6 +80,7 @@ function home(): void {
           <span class="chip" title="Seria dni">🔥 ${streak}</span>
           <span class="chip" title="Bloki">🧱 ${totalOre}</span>
           <button class="icon-btn" data-act="mute" aria-label="Dźwięk">${save.settings.muted ? '🔇' : '🔊'}</button>
+          <button class="icon-btn" data-act="settings" aria-label="Ustawienia">⚙️</button>
         </div>
       </header>
       <section class="day ${passedToday ? 'done' : ''}">
@@ -94,7 +97,7 @@ function home(): void {
       <div class="path ${worldOpen ? '' : 'dimmed'}">
         ${levels.map((l, i) => levelNode(l.id, i)).join('')}
       </div>
-      <div class="soon">
+      <div class="soon" ${SOON.length ? '' : 'hidden'}>
         <div class="soon-title">Następne światy</div>
         ${SOON.map((n) => `<span class="chip dim">🔒 ${n}</span>`).join('')}
       </div>
@@ -121,6 +124,7 @@ function home(): void {
   on(root, '[data-act=forge]', () => forge());
   on(root, '[data-act=parent]', () => parentGate());
   on(root, '[data-act=rules]', () => rules());
+  on(root, '[data-act=settings]', () => settings());
   root.querySelector('.tab.active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
@@ -295,6 +299,58 @@ function wall(kind: WallKind = 'mul', back: () => void = home, n = 10): void {
   });
 }
 
+// ---------- sending to the author (D11) ----------
+
+const SHARE_NOTICE = 'Gra wysyła autorowi nick, losowy numer urządzenia, wyniki biegów i dane techniczne (wersja, typ telefonu i przeglądarki, ekran, błędy), żeby ją naprawiać i ulepszać. Bez imienia, nazwiska i lokalizacji.';
+
+function shareControl(): string {
+  if (!centralAvailable()) return '<p class="hint">Wysyłanie do autora nie jest włączone w tej wersji gry.</p>';
+  return `
+    <p class="hint">${SHARE_NOTICE} Numer tego urządzenia: <b>${esc(save.device)}</b> — podaj go autorowi, jeśli chcesz usunąć wysłane dane.</p>
+    <label class="consent"><input type="checkbox" data-ref="share" ${save.settings.shareWithAuthor ? 'checked' : ''}> Wysyłaj dane do autora gry</label>
+    <p class="hint" data-ref="smsg">${shareStatus()}</p>`;
+}
+
+function shareStatus(): string {
+  return save.settings.shareWithAuthor ? 'Wysyłanie włączone.' : 'Wysyłanie wyłączone: wszystko zostaje na tym telefonie.';
+}
+
+function bindShareControl(): void {
+  root.querySelector<HTMLInputElement>('[data-ref=share]')?.addEventListener('change', (e) => {
+    save.settings.shareWithAuthor = (e.target as HTMLInputElement).checked;
+    save.settings.shareDecided = true;
+    if (!save.settings.shareWithAuthor) save.centralQueue = [];
+    persist(save);
+    root.querySelector('[data-ref=smsg]')!.textContent = shareStatus();
+  });
+}
+
+// ---------- settings (no code needed) ----------
+
+function settings(): void {
+  root.innerHTML = `
+    <div class="screen parent">
+      <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Ustawienia</h2><span></span></header>
+      <section class="card">
+        <h3>Dźwięk</h3>
+        <label class="consent"><input type="checkbox" data-ref="sound" ${save.settings.muted ? '' : 'checked'}> Muzyka i efekty</label>
+        <p class="hint">Na iPhonie z iOS starszym niż 17 dźwięk gra tylko przy wyłączonym trybie cichym.</p>
+      </section>
+      <section class="card">
+        <h3>Wysyłanie do autora gry</h3>
+        ${shareControl()}
+      </section>
+      <p class="hint center">Wersja ${APP_VERSION}</p>
+    </div>`;
+  on(root, '[data-act=back]', home);
+  root.querySelector<HTMLInputElement>('[data-ref=sound]')!.addEventListener('change', (e) => {
+    save.settings.muted = !(e.target as HTMLInputElement).checked;
+    setMuted(save.settings.muted);
+    persist(save);
+  });
+  bindShareControl();
+}
+
 // ---------- rules and what's new ----------
 
 function rules(): void {
@@ -345,6 +401,11 @@ function rules(): void {
       <section class="card">
         <h3>🧱 Ściana</h3>
         <p>Ściana pokazuje każde działanie z tabliczki: czerwone — są pomyłki, żółte — dobrze, zielone — dobrze i szybko, <b>niebieskie świecące — na pamięć</b> (szybko w dwa różne dni). Cel: cała ściana niebieska.</p>
+      </section>
+
+      <section class="card">
+        <h3>📤 Dane</h3>
+        <p>${SHARE_NOTICE} Wysyłanie wyłączasz w ⚙️ Ustawieniach.</p>
       </section>
 
       <section class="card">
@@ -409,6 +470,7 @@ function parentGate(): void {
       <input class="pin code" data-ref="pin" inputmode="numeric" maxlength="6" type="password" autocomplete="off">
       <button class="big-btn" data-act="ok">OK</button>
       <p class="hint" data-ref="msg">Kod rodzica daje autor gry.</p>
+      <p class="hint privacy">${SHARE_NOTICE} Wysyłanie wyłączysz w ⚙️ Ustawieniach (bez kodu) albo w panelu rodzica.</p>
     </div>`;
   const input = root.querySelector<HTMLInputElement>('[data-ref=pin]')!;
   const msg = root.querySelector<HTMLElement>('[data-ref=msg]')!;
@@ -458,12 +520,8 @@ function parent(): void {
       </section>
 
       <section class="card">
-        <h3>Wyniki do autora gry</h3>
-        ${centralAvailable() ? `
-        <p class="hint">Za Twoją zgodą gra po każdym biegu wysyła autorowi gry nick dziecka, numer tego urządzenia (${esc(save.device)}) i wynik biegu (poziom, stopień, trafność, czas, pomyłki). Bez imienia, nazwiska i innych danych. Zgodę możesz wycofać tutaj w każdej chwili; o usunięcie wysłanych wyników poproś autora, podając numer urządzenia.</p>
-        <label class="consent"><input type="checkbox" data-ref="share" ${save.settings.shareWithAuthor ? 'checked' : ''}> Jestem rodzicem i zgadzam się</label>
-        <p class="hint" data-ref="smsg">${save.settings.shareWithAuthor ? `Wysyłanie włączone. W kolejce: ${save.centralQueue.length}.` : 'Wysyłanie wyłączone: wyniki zostają na tym telefonie.'}</p>`
-        : '<p class="hint">Wysyłanie wyników do autora nie jest jeszcze włączone w tej wersji gry. Wyniki zostają na tym telefonie.</p>'}
+        <h3>Wysyłanie do autora gry</h3>
+        ${shareControl()}
       </section>
 
       <section class="card">
@@ -503,14 +561,7 @@ function parent(): void {
     persist(save);
     rmsg.textContent = (await sendTest(save)) ? 'Wysłane — sprawdź, czy w arkuszu pojawił się wiersz TEST.' : 'Nie udało się wysłać (sprawdź adres i sieć).';
   });
-  root.querySelector<HTMLInputElement>('[data-ref=share]')?.addEventListener('change', (e) => {
-    save.settings.shareWithAuthor = (e.target as HTMLInputElement).checked;
-    if (!save.settings.shareWithAuthor) save.centralQueue = [];
-    persist(save);
-    root.querySelector('[data-ref=smsg]')!.textContent = save.settings.shareWithAuthor
-      ? 'Wysyłanie włączone: wyniki kolejnych biegów trafią do autora gry.'
-      : 'Wysyłanie wyłączone: wyniki zostają na tym telefonie.';
-  });
+  bindShareControl();
   on(root, '[data-act=export]', () => exportJson(save));
   root.querySelector<HTMLInputElement>('[data-ref=import]')!.addEventListener('change', async (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];

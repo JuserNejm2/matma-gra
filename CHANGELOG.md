@@ -1,5 +1,11 @@
 # Co nowego
 
+## 0.6 — 2026-12-15
+- Nowe światy: ×10 ×100 (także ułamki dziesiętne), Reszta (dzielenie z resztą), Zaokrąglanie, Ułamki (skracanie, rozszerzanie, całości, na dziesiętne), Ujemne (dodawanie i odejmowanie do 20), Kolejność działań.
+- Klawiatura w grze ma przecinek i minus tam, gdzie są potrzebne.
+- ⚙️ Ustawienia (bez kodu): dźwięk i wysyłanie danych do autora gry — domyślnie włączone, z informacją przy pierwszym uruchomieniu i przy kodzie rodzica.
+- Do autora trafiają też dane techniczne (wersja, system i przeglądarka, ekran, błędy) i szczegóły każdej odpowiedzi. Skrypt arkusza v3: zakładki „Sesje” i „Błędy”, kolumny „Wersja” i „Odpowiedzi”, formuły „Gracze” w ustawieniach arkusza.
+
 ## 0.5 — 2026-12-15
 - Panel rodzica otwiera stały kod rodzica (podaje go autor gry) zamiast PIN-u ustawianego na telefonie.
 - Za zgodą rodzica wyniki mogą trafiać do arkusza autora gry (nick, numer urządzenia, wynik biegu); bez zgody zostają na telefonie. Arkusz autora ma zakładkę „Gracze” z podsumowaniem.

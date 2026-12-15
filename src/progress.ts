@@ -31,7 +31,14 @@ export interface LevelState {
 export interface DayStat { ms: number; runs: number; passedRuns: number; known: boolean }
 
 export interface RemoteRow {
+  /** Absent for a run; 'session' and 'error' rows go to the author's sheet only. */
+  type?: 'run' | 'session' | 'error';
   device?: string;
+  version?: string;
+  /** Every answer of the run: fact:ok:ms;… (for tuning difficulty). */
+  answers?: string;
+  /** Session and error rows: free-form details. */
+  info?: string;
   ts: string; player: string; level: string; tier: string; mode: string; result: string;
   reached: number; length: number; accuracy: number; medianMs: number; missed: string; seconds: number;
 }
@@ -46,19 +53,28 @@ export interface Save {
   levels: Record<string, LevelState>;
   days: Record<string, DayStat>;
   streak: { count: number; lastDay: string };
-  settings: { muted: boolean; remoteUrl: string; remoteToken: string; pin: string; normalVariant: string; shareWithAuthor: boolean };
+  settings: {
+    muted: boolean; remoteUrl: string; remoteToken: string; pin: string; normalVariant: string;
+    /** Send results and technical data to the author (on by default, D11). */
+    shareWithAuthor: boolean;
+    /** Someone switched sending on or off by hand; migrations do not touch it then. */
+    shareDecided: boolean;
+  };
   queue: RemoteRow[];
   /** Rows waiting for the author's sheet (only with the parent's consent). */
   centralQueue: RemoteRow[];
   /** Random id of this install, so the author can tell two children with the same nick apart. */
   device: string;
+  /** Day of the first launch. */
+  installed: string;
 }
 
 export function newSave(): Save {
   return {
     v: 1, nick: '', skin: 'neon', skins: ['neon'], ores: {}, facts: {}, levels: {}, days: {},
     streak: { count: 0, lastDay: '' },
-    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '', normalVariant: 'b', shareWithAuthor: false },
+    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '', normalVariant: 'b', shareWithAuthor: true, shareDecided: false },
+    installed: dayKey(),
     queue: [],
     centralQueue: [],
     device: randomId(),

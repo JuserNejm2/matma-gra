@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { choiceCount, LEVELS, MISTRZ, TIERS, UNLOCK_NEXT_AT } from '../src/config';
 import { choicesFor, distractors, divId, factLabel, factsForLevel, levelById, mulId, parseFact, questionFor, seeded } from '../src/facts';
-import { factorize } from '../src/numbers';
+import { evaluate, evaluateLeftToRight, factorize, fmt, parseTyped, showExpr } from '../src/numbers';
+import { migrate } from '../src/storage';
 import {
   addDays, craft, currentStreak, dayPassed, dueReviews, factLevel, finishRun, levelKnown, levelUnlocked,
   newSave, recordAnswer, tierUnlocked, worldUnlocked, type Save,
@@ -376,21 +377,111 @@ describe('Normalny paths (D9)', () => {
 });
 
 describe('sending results', () => {
-  it('rows go to the author only with the parent consent, with the device id', async () => {
+  it('sending to the author is on by default and can be switched off', async () => {
     const { enqueue } = await import('../src/remote');
-    const row = { ts: '', player: 'x', level: '', tier: '', mode: '', result: '', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0 };
+    const row = { ts: '', player: 'x', level: '', tier: '', mode: '', result: '', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0, answers: 'm:7:8:1:2100' };
     const s = newSave();
-    enqueue(s, row);
-    expect(s.centralQueue).toEqual([]);
-    expect(s.queue).toEqual([]);
-    s.settings.shareWithAuthor = true;
+    expect(s.settings.shareWithAuthor).toBe(true);
     enqueue(s, row);
     expect(s.centralQueue).toEqual([{ ...row, device: s.device }]);
     expect(s.queue).toEqual([]);
+    s.settings.shareWithAuthor = false;
+    enqueue(s, row);
+    expect(s.centralQueue).toHaveLength(1);
+  });
+
+  it("the family's own sheet gets the run without version and answers", async () => {
+    const { enqueue } = await import('../src/remote');
+    const s = newSave();
+    s.settings.remoteUrl = 'https://example.invalid/exec';
+    enqueue(s, { ts: '', player: 'x', level: '', tier: '', mode: '', result: '', reached: 0, length: 0, accuracy: 0, medianMs: 0, missed: '', seconds: 0, answers: 'a', version: '0.6' });
+    expect(s.queue[0]).not.toHaveProperty('answers');
+    expect(s.queue[0]).not.toHaveProperty('version');
+  });
+
+  it('an older save gets sending switched on, unless someone switched it by hand', () => {
+    const old = { ...newSave(), settings: { ...newSave().settings, shareWithAuthor: false, shareDecided: false } };
+    expect(migrate(JSON.parse(JSON.stringify(old))).settings.shareWithAuthor).toBe(true);
+    const decided = { ...old, settings: { ...old.settings, shareDecided: true } };
+    expect(migrate(JSON.parse(JSON.stringify(decided))).settings.shareWithAuthor).toBe(false);
   });
 
   it('every install gets a random 6-character device id', () => {
     expect(newSave().device).toMatch(/^[A-Z2-9]{6}$/);
     expect(newSave().device).not.toBe(newSave().device);
+  });
+});
+
+describe('the rest of grade 5 (D11)', () => {
+  const worlds = ['ten', 'rem', 'rnd', 'frac', 'neg', 'ord'];
+  const levels = LEVELS.filter((l) => worlds.includes(l.world));
+
+  it('numbers are written the Polish way and typed answers read back', () => {
+    expect(fmt(3.5)).toBe('3,5');
+    expect(fmt(-7)).toBe('−7');
+    expect(fmt(0.1 + 0.2)).toBe('0,3');
+    expect(parseTyped('−3,5')).toBe(-3.5);
+    expect(parseTyped('')).toBeNaN();
+  });
+
+  it('order of operations: brackets, powers, × and :, then + and −', () => {
+    expect(evaluate('3p4x5')).toBe(23);
+    expect(evaluateLeftToRight('3p4x5')).toBe(35);
+    expect(evaluate('L3p4Rx5')).toBe(35);
+    expect(evaluate('4sp8')).toBe(24);
+    expect(evaluate('L2p3Rs')).toBe(25);
+    expect(evaluate('20m6d2x3')).toBe(11);
+    expect(showExpr('L3p4Rx5')).toBe('(3 + 4) × 5');
+    expect(() => evaluate('alert(1)')).toThrow();
+  });
+
+  it('every new level has a full pool of valid questions with sensible wrong options', () => {
+    for (const l of levels) {
+      const ids = factsForLevel(l);
+      expect(ids.length, l.id).toBeGreaterThanOrEqual(20);
+      for (const id of ids) {
+        const f = parseFact(id);
+        expect(Number.isFinite(f.answer), id).toBe(true);
+        const q = questionFor(id, seeded(1));
+        expect(q.text.length).toBeGreaterThan(0);
+        const ds = distractors(id, 4, seeded(9));
+        expect(new Set(ds).size, id).toBe(4);
+        ds.forEach((d) => expect(Math.abs(d - f.answer), id).toBeGreaterThan(1e-9));
+      }
+    }
+  });
+
+  it('answers match the grade-5 rules', () => {
+    expect(parseFact('s:m:3.5:100').answer).toBe(350);
+    expect(parseFact('s:d:7:10').answer).toBe(0.7);
+    expect(parseFact('rq:47:6').answer).toBe(7);
+    expect(parseFact('rr:47:6').answer).toBe(5);
+    expect(parseFact('rd:3478:100').answer).toBe(3500);
+    expect(parseFact('rd:3450:100').answer).toBe(3500);
+    expect(parseFact('fs:12:18').answer).toBe(2);
+    expect(parseFact('fe:3:4:3').answer).toBe(9);
+    expect(parseFact('fw:17:5').answer).toBe(3);
+    expect(parseFact('fr:17:5').answer).toBe(2);
+    expect(parseFact('fd:3:4').answer).toBe(0.75);
+    expect(parseFact('z:m:5:-3').answer).toBe(8);
+    expect(questionFor('z:m:5:-3', seeded(1)).text).toBe('5 − (−3)');
+    expect(factLabel('rr:47:6')).toContain('7 × 6 + 5 = 47');
+  });
+
+  it('integer levels always involve a negative number; order-of-operations answers are whole and ≥ 0', () => {
+    for (const id of factsForLevel(levelById('z4'))) {
+      const f = parseFact(id);
+      expect(f.x < 0 || f.y < 0 || f.answer < 0, id).toBe(true);
+    }
+    for (const id of factsForLevel(levelById('k4'))) {
+      const a = parseFact(id).answer;
+      expect(Number.isInteger(a) && a >= 0, id).toBe(true);
+    }
+  });
+
+  it('decimal levels offer the comma key, integer levels the minus key', () => {
+    expect(levelById('t3').keys).toContain(',');
+    expect(levelById('u4').keys).toContain(',');
+    expect(levelById('z1').keys).toContain('−');
   });
 });

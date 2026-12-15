@@ -246,3 +246,8 @@ h3 { font-size: 16px; margin-bottom: 8px; }
 .pin.code { width: 230px; letter-spacing: 10px; }
 .consent { display: flex; align-items: center; gap: 10px; font-weight: 800; margin: 8px 0; }
 .consent input { width: 24px; height: 24px; accent-color: var(--accent); }
+
+.numpad-extra { display: flex; gap: 8px; margin-top: 8px; }
+.numpad-extra .key { flex: 1; }
+
+.privacy { margin-top: 18px; font-size: 12px; opacity: 0.85; }

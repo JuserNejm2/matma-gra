@@ -6,8 +6,9 @@ import { sfx, startBeat, stopBeat, unlockAudio } from '../game/audio';
 import { Runner } from '../game/runner';
 import { addPlayTime, dayKey, finishRun, median, oreName, recordAnswer, reviewDue, tierUnlocked, type RunResult, type Save } from '../progress';
 import { enqueue, flush } from '../remote';
-import { isPrime } from '../numbers';
+import { fmt, isPrime, parseTyped, sameNumber } from '../numbers';
 import { buildRun } from '../scheduler';
+import { APP_VERSION } from '../telemetry';
 import { persist } from '../storage';
 import { esc } from './dom';
 
@@ -75,7 +76,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
   let typed = '';
   let locked = true;
   let missed: string[] = [];
-  const answers: { ok: boolean; ms: number }[] = [];
+  const answers: { id: string; ok: boolean; ms: number }[] = [];
   const runStart = performance.now();
   let finished = false;
 
@@ -142,7 +143,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     locked = false;
     runner.spawn(timeMs, q.short);
     panel.innerHTML = `
-      <div class="question ${q.equation ? '' : 'ask'}">${esc(q.text)}${q.equation ? ' = <span class="typed" data-ref="typed">?</span>' : ''}</div>
+      <div class="question ${q.equation ? '' : 'ask'}">${questionHtml(q)}</div>
       ${mode === 'factor' ? `<div class="factors" data-ref="factors">${q.answer} = <span class="typed">?</span></div>` : ''}
       <div class="timer"><div class="timer-fill" style="animation-duration:${timeMs}ms"></div></div>
       ${inputFor(q)}`;
@@ -188,12 +189,29 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
   function choices(question: Question): string {
     const n = choiceCount(mode as AnswerMode); // only called for the choice modes
     const opts = choicesFor(question, n, Math.random);
-    return `<div class="choices choices-${n}">${opts.map((v, i) => `<button class="choice" data-val="${v}" data-key="${i + 1}">${v}</button>`).join('')}</div>`;
+    return `<div class="choices choices-${n}">${opts.map((v, i) => `<button class="choice" data-val="${v}" data-key="${i + 1}">${fmt(v)}</button>`).join('')}</div>`;
+  }
+
+  /** The question with a typing slot: after "=" for equations, or in place of "?" in the text. */
+  function questionHtml(question: Question): string {
+    const slot = '<span class="typed" data-ref="typed">?</span>';
+    if (question.equation) return `${esc(question.text)} = ${slot}`;
+    if (mode === 'yesno' || mode === 'factor' || !question.text.includes('?')) return esc(question.text);
+    return esc(question.text).replace('?', slot);
   }
 
   function numpad(): string {
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'];
-    return `<div class="numpad">${keys.map((k) => `<button class="key${k === 'OK' ? ' ok' : ''}" data-num="${k}" data-key="${k === '⌫' ? 'Backspace' : k === 'OK' ? 'Enter' : k}">${k}</button>`).join('')}</div>`;
+    const extra = (level.keys ?? []).map((k) => `<button class="key extra" data-num="${k}" data-key="${k === ',' ? ',' : '-'}">${k}</button>`).join('');
+    return `<div class="numpad">${keys.map((k) => `<button class="key${k === 'OK' ? ' ok' : ''}" data-num="${k}" data-key="${k === '⌫' ? 'Backspace' : k === 'OK' ? 'Enter' : k}">${k}</button>`).join('')}</div>${extra ? `<div class="numpad-extra">${extra}</div>` : ''}`;
+  }
+
+  /** Adds one key press to what was typed; ',' once, '−' only first. */
+  function addKey(current: string, k: string, max: number): string {
+    if (k === '⌫') return current.slice(0, -1);
+    if (k === ',') return current.includes(',') || current === '' || current === '−' ? current : current + k;
+    if (k === '−') return current === '' ? k : current;
+    return current.length < max ? current + k : current;
   }
 
   function bindAnswerButtons(): void {
@@ -211,15 +229,15 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
 
   function press(k: string): void {
     if (locked || !q) return;
-    if (k === '⌫') typed = typed.slice(0, -1);
-    else if (k === 'OK') {
-      if (typed) answer(Number(typed));
+    if (k === 'OK') {
+      if (typed) answer(parseTyped(typed));
       return;
-    } else if (typed.length < 6) typed += k;
+    }
+    typed = addKey(typed, k, 8);
     const el = panel.querySelector<HTMLElement>('[data-ref=typed]');
     if (el) el.textContent = typed || '?';
     // Submit as soon as the number has as many digits as the answer.
-    if (typed.length >= String(q.answer).length) answer(Number(typed));
+    if (typed.length >= fmt(q.answer).length) answer(parseTyped(typed));
   }
 
   function answer(value: number | null, btn?: HTMLButtonElement): void {
@@ -227,9 +245,9 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     locked = true;
     window.clearTimeout(timeout);
     const ms = performance.now() - qStart;
-    const ok = value === q.answer && ms <= timeMs + 150;
+    const ok = value !== null && sameNumber(value, q.answer) && ms <= timeMs + 150;
     recordAnswer(save, q.factId, ok, ms, dayKey());
-    answers.push({ ok, ms });
+    answers.push({ id: q.factId, ok, ms });
     panel.querySelector<HTMLElement>('.timer-fill')?.style.setProperty('animation-play-state', 'paused');
     if (ok) {
       btn?.classList.add('right');
@@ -270,7 +288,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
         <div class="crash-why">${late ? 'Za wolno!' : 'Pomyłka!'}</div>
         <div class="crash-fact ${label.length > 18 ? 'long' : ''}">${esc(label)}</div>
         ${hint ? `<div class="hint">${esc(hint)}</div>` : ''}`;
-    if (!question.equation) {
+    if (mode === 'yesno' || mode === 'factor') {
       // Yes/no and factor questions: read the explanation, then go on.
       panel.innerHTML = `<div class="crash">${head}<button class="big-btn" data-act="ok" data-key="Enter">Rozumiem</button></div>`;
       panel.querySelector('[data-act=ok]')!.addEventListener('click', () => {
@@ -283,17 +301,17 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     panel.innerHTML = `
       <div class="crash">${head}
         <div class="hint">Wpisz wynik, żeby go zapamiętać:</div>
-        <div class="question small">${esc(question.text)} = <span class="typed" data-ref="typed">?</span></div>
+        <div class="question small ${question.equation ? '' : 'ask'}">${questionHtml(question)}</div>
         ${numpad()}
       </div>`;
     const typedEl = panel.querySelector<HTMLElement>('[data-ref=typed]')!;
     const onPress = (k: string) => {
       if (solved || disposed) return;
-      if (k === '⌫') retype = retype.slice(0, -1);
-      else if (k !== 'OK' && retype.length < 6) retype += k;
+      if (k === 'OK') return;
+      retype = addKey(retype, k, 8);
       typedEl.textContent = retype || '?';
-      if (retype.length >= String(question.answer).length) {
-        if (Number(retype) === question.answer) {
+      if (retype.length >= fmt(question.answer).length) {
+        if (sameNumber(parseTyped(retype), question.answer)) {
           solved = true;
           afterRetype(question);
         } else {
@@ -340,6 +358,8 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
       accuracy: answers.length ? Math.round((answers.filter((a) => a.ok).length / answers.length) * 100) : 0,
       medianMs: median(answers.filter((a) => a.ok).map((a) => Math.round(a.ms))),
       missed: missed.map(factLabel).join(', '), seconds: Math.round(ms / 1000),
+      version: APP_VERSION,
+      answers: answers.map((a) => `${a.id}:${a.ok ? 1 : 0}:${Math.round(a.ms)}`).join(';').slice(0, 1500),
     });
     persist(save);
     void flush(save, persist);

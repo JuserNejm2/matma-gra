@@ -50,11 +50,11 @@ Adres i token są zapisane tylko na tym urządzeniu i nie trafiają do repozytor
 
 ## Panel autora (wyniki wszystkich graczy)
 
-Wyniki dziecka trafiają do autora gry **tylko wtedy, gdy rodzic wpisze kod rodzica i zaznaczy zgodę** w panelu rodzica. Bez zgody wyniki zostają na telefonie. Wysyłane są: nick, losowy numer urządzenia i wynik biegu. Imienia, nazwiska ani innych danych gra nie wysyła.
+Wysyłanie do autora gry jest **domyślnie włączone**, z informacją przy pierwszym uruchomieniu i przy kodzie rodzica. Wyłącza się je w ⚙️ Ustawieniach (bez kodu) albo w panelu rodzica. Wysyłane są: nick, losowy numer urządzenia, wynik każdego biegu ze szczegółami odpowiedzi, a przy starcie gry i przy błędach dane techniczne (wersja, system i przeglądarka, ekran, język, strefa czasowa). Imienia, nazwiska, lokalizacji ani adresu IP gra nie wysyła.
 
 1. Na prywatnym koncie Google utwórz arkusz „Tabliczkowy Bieg — wszyscy gracze” i wdróż w nim skrypt z [apps-script/Code.gs](apps-script/Code.gs) jak w punktach 2, 4 i 5 sekcji powyżej. Bez `TOKEN`: adres i tak jest publiczny w kodzie gry.
 2. Wpisz adres `/exec` do `CENTRAL_URL` w `src/config.ts` i opublikuj grę (`npm run deploy`).
-3. Arkusz ma dwie zakładki. **Wyniki** to każdy bieg w osobnym wierszu. **Gracze** to podsumowanie dla każdego dziecka (biegi, minuty, ostatnia gra) i lista poziomów, które umie na pamięć (zaliczony Mistrz albo Demon).
+3. Zakładki: **Wyniki** (każdy bieg, z wersją gry i odpowiedziami), **Gracze** (podsumowanie dla każdego dziecka i poziomy umiane na pamięć), **Sesje** (każde uruchomienie: telefon, ekran, postęp) i **Błędy** (błędy gry).
 4. Gdy rodzic poprosi o usunięcie danych, usuń wiersze z jego numerem urządzenia (widać go w panelu rodzica).
 
 ## Instalacja na telefonie

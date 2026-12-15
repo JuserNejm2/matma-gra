@@ -1,6 +1,6 @@
 // Results rows, sent after each run to up to two Google Sheets (Apps Script web apps):
 // - the parent's own sheet: URL and token typed in the parent panel on the device (PLAN.md §5);
-// - the author's sheet (CENTRAL_URL): only after a parent typed the parent code and agreed (D10).
+// - the author's sheet (CENTRAL_URL): while sending is on (on by default with a notice, can be switched off; D11).
 // Rows wait in a queue while offline and are sent when the network is back.
 
 import { CENTRAL_URL } from './config';
@@ -9,7 +9,18 @@ import type { RemoteRow, Save } from './progress';
 const MAX_QUEUE = 500;
 
 export function enqueue(save: Save, row: RemoteRow): void {
-  if (save.settings.remoteUrl) save.queue = [...save.queue, row].slice(-MAX_QUEUE);
+  // The family's own sheet gets the plain run row; the author's also gets version and answers.
+  if (save.settings.remoteUrl) {
+    const { answers: _a, version: _v, ...plain } = row;
+    save.queue = [...save.queue, plain].slice(-MAX_QUEUE);
+  }
+  if (CENTRAL_URL && save.settings.shareWithAuthor) {
+    save.centralQueue = [...(save.centralQueue ?? []), { ...row, device: save.device }].slice(-MAX_QUEUE);
+  }
+}
+
+/** Session and error rows: the author's sheet only. */
+export function enqueueCentral(save: Save, row: RemoteRow): void {
   if (CENTRAL_URL && save.settings.shareWithAuthor) {
     save.centralQueue = [...(save.centralQueue ?? []), { ...row, device: save.device }].slice(-MAX_QUEUE);
   }
