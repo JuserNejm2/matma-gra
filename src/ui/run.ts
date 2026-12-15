@@ -8,7 +8,7 @@ import { addPlayTime, dayKey, finishRun, median, oreName, recordAnswer, reviewDu
 import { enqueue, flush } from '../remote';
 import { fmt, isPrime, parseTyped, sameNumber } from '../numbers';
 import { buildRun } from '../scheduler';
-import { APP_VERSION } from '../telemetry';
+import { sentVersion } from '../telemetry';
 import { persist } from '../storage';
 import { esc } from './dom';
 
@@ -358,7 +358,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
       accuracy: answers.length ? Math.round((answers.filter((a) => a.ok).length / answers.length) * 100) : 0,
       medianMs: median(answers.filter((a) => a.ok).map((a) => Math.round(a.ms))),
       missed: missed.map(factLabel).join(', '), seconds: Math.round(ms / 1000),
-      version: APP_VERSION,
+      version: sentVersion(save),
       answers: answers.map((a) => `${a.id}:${a.ok ? 1 : 0}:${Math.round(a.ms)}`).join(';').slice(0, 1500),
     });
     persist(save);

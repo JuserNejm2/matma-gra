@@ -1,6 +1,6 @@
 // Screens: welcome, map, level sheet, wall, forge, parent panel.
 
-import { LEVELS, MISTRZ, modeText, ORES, PARENT_CODE_SHA256, SKINS, SOON, TIERS, unlockHint, WORLDS, type OreId, type WorldId } from '../config';
+import { LEVELS, MASTER_CODE_SHA256, MISTRZ, modeText, ORES, PARENT_CODE_SHA256, SKINS, SOON, TIERS, unlockHint, WORLDS, type OreId, type WorldId } from '../config';
 import { CHANGELOG } from '../changelog';
 import { divId, factLabel, factsForLevel, mulId, range } from '../facts';
 import { setMuted, unlockAudio } from '../game/audio';
@@ -75,7 +75,7 @@ function home(): void {
   root.innerHTML = `
     <div class="screen home">
       <header class="top">
-        <div class="me">${cubeHtml(skin.fill, skin.inner, skin.glow, 30)}<b>${esc(save.nick)}</b></div>
+        <div class="me">${cubeHtml(skin.fill, skin.inner, skin.glow, 30)}<b>${esc(save.nick)}</b>${save.settings.testMode ? '<span class="chip test">🧪 TEST</span>' : ''}</div>
         <div class="stats">
           <span class="chip" title="Seria dni">🔥 ${streak}</span>
           <span class="chip" title="Bloki">🧱 ${totalOre}</span>
@@ -336,6 +336,7 @@ function settings(): void {
         <label class="consent"><input type="checkbox" data-ref="sound" ${save.settings.muted ? '' : 'checked'}> Muzyka i efekty</label>
         <p class="hint">Na iPhonie z iOS starszym niż 17 dźwięk gra tylko przy wyłączonym trybie cichym.</p>
       </section>
+      ${testModeControl()}
       <section class="card">
         <h3>Wysyłanie do autora gry</h3>
         ${shareControl()}
@@ -349,6 +350,26 @@ function settings(): void {
     persist(save);
   });
   bindShareControl();
+  bindTestMode(settings);
+}
+
+/** Shown only while test mode is on (it is switched on by the master code). */
+function testModeControl(): string {
+  if (!save.settings.testMode) return '';
+  return `
+    <section class="card test-card">
+      <h3>🧪 Tryb testowy</h3>
+      <p class="hint">Wszystkie światy, poziomy i stopnie są otwarte. Postęp zapisuje się normalnie, a dane do autora mają dopisek „-test” przy wersji.</p>
+      <button class="small-btn" data-act="testOff">Wyłącz tryb testowy</button>
+    </section>`;
+}
+
+function bindTestMode(rerender: () => void): void {
+  on(root, '[data-act=testOff]', () => {
+    save.settings.testMode = false;
+    persist(save);
+    rerender();
+  });
 }
 
 // ---------- rules and what's new ----------
@@ -467,7 +488,7 @@ function parentGate(): void {
     <div class="screen center">
       <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Panel rodzica</h2><span></span></header>
       <p class="lead">Podaj kod rodzica.</p>
-      <input class="pin code" data-ref="pin" inputmode="numeric" maxlength="6" type="password" autocomplete="off">
+      <input class="pin code" data-ref="pin" inputmode="numeric" maxlength="8" type="password" autocomplete="off">
       <button class="big-btn" data-act="ok">OK</button>
       <p class="hint" data-ref="msg">Kod rodzica daje autor gry.</p>
       <p class="hint privacy">${SHARE_NOTICE} Wysyłanie wyłączysz w ⚙️ Ustawieniach (bez kodu) albo w panelu rodzica.</p>
@@ -477,11 +498,16 @@ function parentGate(): void {
   input.focus();
   const ok = async () => {
     const v = input.value.trim();
-    if (!/^\d{6}$/.test(v)) {
+    if (!/^\d{6,8}$/.test(v)) {
       msg.textContent = 'Kod ma 6 cyfr.';
       return;
     }
-    if ((await codeHash(v)) === PARENT_CODE_SHA256) parent();
+    const hash = await codeHash(v);
+    if (hash === MASTER_CODE_SHA256) {
+      save.settings.testMode = true;
+      persist(save);
+      parent();
+    } else if (hash === PARENT_CODE_SHA256) parent();
     else {
       msg.textContent = 'Zły kod.';
       input.value = '';
@@ -519,6 +545,7 @@ function parent(): void {
         <button class="small-btn" data-act="wall">Pokaż ściany ×  i  :</button>
       </section>
 
+      ${testModeControl()}
       <section class="card">
         <h3>Wysyłanie do autora gry</h3>
         ${shareControl()}
@@ -562,6 +589,7 @@ function parent(): void {
     rmsg.textContent = (await sendTest(save)) ? 'Wysłane — sprawdź, czy w arkuszu pojawił się wiersz TEST.' : 'Nie udało się wysłać (sprawdź adres i sieć).';
   });
   bindShareControl();
+  bindTestMode(parent);
   on(root, '[data-act=export]', () => exportJson(save));
   root.querySelector<HTMLInputElement>('[data-ref=import]')!.addEventListener('change', async (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];

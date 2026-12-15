@@ -1,5 +1,8 @@
 # Co nowego
 
+## 0.6.1 — 2026-12-15
+- Tryb testowy dla autora gry (wszystko otwarte; dane z tego trybu mają wersję z dopiskiem „-test”).
+
 ## 0.6 — 2026-12-15
 - Nowe światy: ×10 ×100 (także ułamki dziesiętne), Reszta (dzielenie z resztą), Zaokrąglanie, Ułamki (skracanie, rozszerzanie, całości, na dziesiętne), Ujemne (dodawanie i odejmowanie do 20), Kolejność działań.
 - Klawiatura w grze ma przecinek i minus tam, gdzie są potrzebne.

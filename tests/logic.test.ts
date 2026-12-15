@@ -485,3 +485,18 @@ describe('the rest of grade 5 (D11)', () => {
     expect(levelById('z1').keys).toContain('−');
   });
 });
+
+describe('test mode (master code)', () => {
+  it('opens every world, level and tier without touching progress', () => {
+    const s = newSave();
+    s.settings.testMode = true;
+    for (const l of LEVELS) {
+      expect(levelUnlocked(s, l.id), l.id).toBe(true);
+      expect(tierUnlocked(s, l.id, MISTRZ), l.id).toBe(true);
+      expect(tierUnlocked(s, l.id, MISTRZ + 1), l.id).toBe(!!l.demon);
+    }
+    expect(Object.keys(s.levels)).toHaveLength(0);
+    s.settings.testMode = false;
+    expect(levelUnlocked(s, 'm2')).toBe(false);
+  });
+});

@@ -61,6 +61,9 @@ export const OPEN_FROM_START = ['m9'];
  * Only its SHA-256 is here (the repository is public); change the code by changing the hash:
  * sha256("matma-gra:" + code).
  */
+/** Master code (author only): typed where the parent code goes, it switches test mode on — every world, level and tier open. */
+export const MASTER_CODE_SHA256 = 'f1bba4f98b4d2acbb4f1eee965681edd2c10eb628d75e777c8ded4247bc7576e';
+
 export const PARENT_CODE_SHA256 = '3271b5f8098ba1a45485433dbed47817932c210966f84958787357b1632e628a';
 
 /**

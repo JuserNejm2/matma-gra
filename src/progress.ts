@@ -59,6 +59,8 @@ export interface Save {
     shareWithAuthor: boolean;
     /** Someone switched sending on or off by hand; migrations do not touch it then. */
     shareDecided: boolean;
+    /** Author's test mode: everything open; progress is still recorded as usual. */
+    testMode: boolean;
   };
   queue: RemoteRow[];
   /** Rows waiting for the author's sheet (only with the parent's consent). */
@@ -73,7 +75,7 @@ export function newSave(): Save {
   return {
     v: 1, nick: '', skin: 'neon', skins: ['neon'], ores: {}, facts: {}, levels: {}, days: {},
     streak: { count: 0, lastDay: '' },
-    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '', normalVariant: 'b', shareWithAuthor: true, shareDecided: false },
+    settings: { muted: false, remoteUrl: '', remoteToken: '', pin: '', normalVariant: 'b', shareWithAuthor: true, shareDecided: false, testMode: false },
     installed: dayKey(),
     queue: [],
     centralQueue: [],
@@ -158,14 +160,14 @@ export function tiersFor(level: LevelDef): number[] {
 
 export function worldUnlocked(save: Save, world: WorldId): boolean {
   const w = WORLDS.find((x) => x.id === world);
-  if (!w || !w.unlockAfter) return true;
+  if (!w || !w.unlockAfter || save.settings.testMode) return true;
   return levelState(save, w.unlockAfter).passed >= UNLOCK_NEXT_AT;
 }
 
 export function levelUnlocked(save: Save, id: string): boolean {
   const level = LEVELS.find((l) => l.id === id);
   if (!level || !worldUnlocked(save, level.world)) return false;
-  if (OPEN_FROM_START.includes(id)) return true;
+  if (OPEN_FROM_START.includes(id) || save.settings.testMode) return true;
   const inWorld = LEVELS.filter((l) => l.world === level.world);
   const idx = inWorld.findIndex((l) => l.id === id);
   // The final "whole table" level needs every earlier level of its world; others need the previous one.
@@ -177,6 +179,7 @@ export function tierUnlocked(save: Save, levelId: string, tier: number): boolean
   const level = LEVELS.find((l) => l.id === levelId);
   if (!level || !levelUnlocked(save, levelId)) return false;
   if (!tiersFor(level).includes(tier)) return false;
+  if (save.settings.testMode) return true;
   return tier === 0 || levelState(save, levelId).passed >= tier - 1;
 }
 

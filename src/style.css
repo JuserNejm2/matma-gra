@@ -251,3 +251,6 @@ h3 { font-size: 16px; margin-bottom: 8px; }
 .numpad-extra .key { flex: 1; }
 
 .privacy { margin-top: 18px; font-size: 12px; opacity: 0.85; }
+
+.chip.test { margin-left: 6px; background: #f59e0b; color: #1c1300; font-size: 12px; padding: 4px 8px; }
+.test-card { border-color: #f59e0b; }
