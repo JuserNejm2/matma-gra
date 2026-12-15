@@ -1,0 +1,15 @@
+# Co nowego
+
+## 0.3 — 2026-12-15
+- Nowe światy: Potęgi (kwadraty do 20², sześciany do 10³), Podzielność (cechy podzielności przez 2, 3, 4, 5, 9, 10, 100), Pierwsze (liczby pierwsze do 100 i rozkład na czynniki pierwsze), NWD i NWW.
+- Strona „Zasady” w grze: jak działa bieg, stopnie, jak otwierają się światy, po co są bloki i Kuźnia, kolory ściany, „Co nowego”.
+- Zablokowany świat pokazuje, co trzeba zaliczyć, żeby go otworzyć.
+- Dźwięk na iPhonie gra też w trybie cichym (iOS 17+) i wraca po powrocie do gry.
+
+## 0.2 — 2026-12-15
+- Mnożenie i dzielenie do 15×15 (o sekundę więcej na pytanie), ściana 15×15.
+- „Cała tabliczka” otwarta od pierwszego uruchomienia.
+- Poprawki po przeglądzie kodu: liczniki czasu po wyjściu z biegu, nieudane powtórki, wysyłanie wyników.
+
+## 0.1 — 2026-12-15
+- Pierwsza wersja: tabliczka mnożenia i dzielenia do 100, stopnie od Łatwego do Demona, powtórki, ściana, kuźnia, panel rodzica.

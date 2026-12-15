@@ -1,11 +1,12 @@
 // One run: questions, answers, the timer, crash and win. Drives the Runner canvas.
 
 import { FAST_MS, MISTRZ, PRACTICE_CHECKPOINT, SKINS, TIERS, type LevelDef } from '../config';
-import { choicesFor, factLabel, factsForLevel, questionFor, type Question } from '../facts';
+import { choicesFor, factHint, factLabel, factsForLevel, questionFor, type Question } from '../facts';
 import { sfx, startBeat, stopBeat, unlockAudio } from '../game/audio';
 import { Runner } from '../game/runner';
 import { addPlayTime, dayKey, finishRun, median, oreName, recordAnswer, reviewDue, tierUnlocked, type RunResult, type Save } from '../progress';
 import { enqueue, flush } from '../remote';
+import { isPrime } from '../numbers';
 import { buildRun } from '../scheduler';
 import { persist } from '../storage';
 import { esc } from './dom';
@@ -23,6 +24,10 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
   const { save, level, practice } = opt;
   const tier = TIERS[opt.tier];
   const timeMs = tier.timeMs + (level.timeBonusMs ?? 0);
+  /** The level's own mode (yes/no, factor) replaces the tier's answer mode. */
+  const mode = level.mode ?? tier.mode;
+  /** Prime buttons for splitting into factors; the last button says the rest is prime. */
+  const PRIMES = [2, 3, 5, 7, 11, 13];
   const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
   const pool = factsForLevel(level);
   const isReview = !practice && reviewDue(save, level.id, dayKey()) && opt.tier === MISTRZ;
@@ -118,7 +123,9 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
   }
 
   function modeLabel(): string {
-    return tier.mode === 'typed' ? 'wpisujesz' : `wybór z ${tier.mode === 'choice3' ? 3 : 5}`;
+    if (mode === 'yesno') return 'tak albo nie';
+    if (mode === 'factor') return 'rozkładasz na czynniki';
+    return mode === 'typed' ? 'wpisujesz' : `wybór z ${mode === 'choice3' ? 3 : 5}`;
   }
 
   function ask(): void {
@@ -128,18 +135,53 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     q = questionFor(queue[idx], Math.random);
     typed = '';
     locked = false;
-    runner.spawn(timeMs, q.text);
+    runner.spawn(timeMs, q.short);
     panel.innerHTML = `
-      <div class="question">${esc(q.text)} = <span class="typed" data-ref="typed">?</span></div>
+      <div class="question ${q.equation ? '' : 'ask'}">${esc(q.text)}${q.equation ? ' = <span class="typed" data-ref="typed">?</span>' : ''}</div>
+      ${mode === 'factor' ? `<div class="factors" data-ref="factors">${q.answer} = <span class="typed">?</span></div>` : ''}
       <div class="timer"><div class="timer-fill" style="animation-duration:${timeMs}ms"></div></div>
-      ${tier.mode === 'typed' ? numpad() : choices(q)}`;
+      ${inputFor(q)}`;
+    remaining = q.answer;
+    factors = [];
     bindAnswerButtons();
     qStart = performance.now();
     timeout = later(() => answer(null), timeMs);
   }
 
+  let remaining = 0;
+  let factors: number[] = [];
+
+  function inputFor(question: Question): string {
+    if (mode === 'typed') return numpad();
+    if (mode === 'yesno') {
+      return `<div class="choices choices-2"><button class="choice yes" data-val="1" data-key="t">TAK</button><button class="choice no" data-val="0" data-key="n">NIE</button></div>`;
+    }
+    if (mode === 'factor') {
+      return `<div class="primes">${PRIMES.map((p) => `<button class="prime" data-p="${p}" data-key="${p < 10 ? p : ''}">${p}</button>`).join('')}<button class="prime done" data-p="0" data-key="Enter">✓ reszta pierwsza</button></div>`;
+    }
+    return choices(question);
+  }
+
+  /** One tap in factor mode: a prime that divides what is left, or "the rest is prime". */
+  function tapPrime(p: number): void {
+    if (disposed || locked || !q) return;
+    const ok = p === 0 ? remaining > 1 && isPrime(remaining) : remaining % p === 0;
+    if (!ok) return answer(-1);
+    if (p === 0) {
+      factors.push(remaining);
+      remaining = 1;
+    } else {
+      factors.push(p);
+      remaining /= p;
+    }
+    const el = panel.querySelector<HTMLElement>('[data-ref=factors]');
+    if (el) el.innerHTML = `${q.answer} = ${factors.join(' · ')}${remaining > 1 ? ' · <span class="typed">?</span>' : ''}`;
+    sfx.tap();
+    if (remaining === 1) answer(q.answer);
+  }
+
   function choices(question: Question): string {
-    const n = tier.mode === 'choice3' ? 3 : 5;
+    const n = mode === 'choice3' ? 3 : 5;
     const opts = choicesFor(question, n, Math.random);
     return `<div class="choices choices-${n}">${opts.map((v, i) => `<button class="choice" data-val="${v}" data-key="${i + 1}">${v}</button>`).join('')}</div>`;
   }
@@ -157,6 +199,9 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     panel.querySelectorAll<HTMLButtonElement>('.key').forEach((b) =>
       b.addEventListener('click', () => press(b.dataset.num!)),
     );
+    panel.querySelectorAll<HTMLButtonElement>('.prime').forEach((b) =>
+      b.addEventListener('click', () => tapPrime(Number(b.dataset.p))),
+    );
   }
 
   function press(k: string): void {
@@ -165,7 +210,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     else if (k === 'OK') {
       if (typed) answer(Number(typed));
       return;
-    } else if (typed.length < 3) typed += k;
+    } else if (typed.length < 6) typed += k;
     const el = panel.querySelector<HTMLElement>('[data-ref=typed]');
     if (el) el.textContent = typed || '?';
     // Submit as soon as the number has as many digits as the answer.
@@ -214,10 +259,24 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     persist(save);
     let retype = '';
     let solved = false;
-    panel.innerHTML = `
-      <div class="crash">
+    const label = factLabel(question.factId);
+    const hint = factHint(question.factId);
+    const head = `
         <div class="crash-why">${late ? 'Za wolno!' : 'Pomyłka!'}</div>
-        <div class="crash-fact">${esc(factLabel(question.factId))}</div>
+        <div class="crash-fact ${label.length > 18 ? 'long' : ''}">${esc(label)}</div>
+        ${hint ? `<div class="hint">${esc(hint)}</div>` : ''}`;
+    if (!question.equation) {
+      // Yes/no and factor questions: read the explanation, then go on.
+      panel.innerHTML = `<div class="crash">${head}<button class="big-btn" data-act="ok" data-key="Enter">Rozumiem</button></div>`;
+      panel.querySelector('[data-act=ok]')!.addEventListener('click', () => {
+        if (solved || disposed) return;
+        solved = true;
+        afterRetype(question);
+      });
+      return;
+    }
+    panel.innerHTML = `
+      <div class="crash">${head}
         <div class="hint">Wpisz wynik, żeby go zapamiętać:</div>
         <div class="question small">${esc(question.text)} = <span class="typed" data-ref="typed">?</span></div>
         ${numpad()}
@@ -226,7 +285,7 @@ export function startRun(root: HTMLElement, opt: RunOptions): void {
     const onPress = (k: string) => {
       if (solved || disposed) return;
       if (k === '⌫') retype = retype.slice(0, -1);
-      else if (k !== 'OK' && retype.length < 3) retype += k;
+      else if (k !== 'OK' && retype.length < 6) retype += k;
       typedEl.textContent = retype || '?';
       if (retype.length >= String(question.answer).length) {
         if (Number(retype) === question.answer) {

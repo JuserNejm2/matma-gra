@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS, MISTRZ, TIERS, UNLOCK_NEXT_AT } from '../src/config';
-import { choicesFor, distractors, divId, factsForLevel, levelById, mulId, parseFact, questionFor, seeded } from '../src/facts';
+import { choicesFor, distractors, divId, factLabel, factsForLevel, levelById, mulId, parseFact, questionFor, seeded } from '../src/facts';
+import { factorize } from '../src/numbers';
 import {
   addDays, craft, currentStreak, dayPassed, dueReviews, factLevel, finishRun, levelKnown, levelUnlocked,
   newSave, recordAnswer, tierUnlocked, worldUnlocked, type Save,
@@ -272,5 +273,88 @@ describe('scheduler', () => {
     const run = buildRun(newSave(), [mulId(1, 1), mulId(1, 2)], 6, seeded(1));
     expect(run).toHaveLength(6);
     for (let i = 1; i < run.length; i++) expect(run[i]).not.toBe(run[i - 1]);
+  });
+});
+
+describe('worlds beyond × and :', () => {
+  const newLevels = LEVELS.filter((l) => ['pow', 'dvw', 'prw', 'gcw'].includes(l.world));
+
+  it('every new level has a pool of distinct, parseable questions', () => {
+    for (const l of newLevels) {
+      const ids = factsForLevel(l);
+      expect(ids.length, l.id).toBeGreaterThanOrEqual(5);
+      expect(new Set(ids).size, l.id).toBe(ids.length);
+      ids.forEach((id) => expect(() => questionFor(id, seeded(1))).not.toThrow());
+    }
+  });
+
+  it('powers: squares up to 20², cubes up to 10³', () => {
+    expect(parseFact('sq:17').answer).toBe(289);
+    expect(parseFact('cu:6').answer).toBe(216);
+    expect(factsForLevel(levelById('p6'))).toHaveLength(30);
+    for (const id of factsForLevel(levelById('p6'))) {
+      const ds = distractors(id, 4, seeded(2));
+      expect(new Set(ds).size).toBe(4);
+      ds.forEach((d) => expect(d).not.toBe(parseFact(id).answer));
+    }
+  });
+
+  it('divisibility pools are about half yes and half no, and the answers are right', () => {
+    for (const id of ['v1', 'v2', 'v3', 'v4']) {
+      const facts = factsForLevel(levelById(id)).map(parseFact);
+      const yes = facts.filter((f) => f.answer === 1).length;
+      expect(yes / facts.length, id).toBeGreaterThan(0.3);
+      expect(yes / facts.length, id).toBeLessThan(0.7);
+      facts.forEach((f) => expect(f.answer).toBe(f.y % f.x === 0 ? 1 : 0));
+    }
+    expect(factLabel('dv:9:756')).toContain('7+5+6 = 18');
+  });
+
+  it('primes up to 100 are classified correctly', () => {
+    const primes = factsForLevel(levelById('r6')).map(parseFact).filter((f) => f.answer === 1).map((f) => f.x);
+    expect(primes).toHaveLength(25);
+    expect(primes).toContain(97);
+    expect(primes).not.toContain(91);
+    expect(factLabel('pr:91')).toBe('91 = 7 · 13 — złożona');
+  });
+
+  it('3-digit factorisation numbers have at most one factor above 10 and need only the offered buttons', () => {
+    for (const id of factsForLevel(levelById('r5'))) {
+      const n = parseFact(id).x;
+      expect(n).toBeGreaterThanOrEqual(100);
+      expect(n).toBeLessThanOrEqual(999);
+      const big = factorize(n).filter((p) => p > 13);
+      expect(big.length).toBeLessThanOrEqual(1);
+      expect(factorize(n).filter((p) => p > 10).length).toBeLessThanOrEqual(1);
+    }
+    expect(factLabel('fc:84')).toBe('84 = 2 · 2 · 3 · 7');
+  });
+
+  it('NWD and NWW answers are right and distractors never equal them', () => {
+    expect(parseFact('gcd:12:18').answer).toBe(6);
+    expect(parseFact('lcm:4:6').answer).toBe(12);
+    for (const l of newLevels.filter((x) => x.world === 'gcw')) {
+      for (const id of factsForLevel(l)) {
+        const f = parseFact(id);
+        expect(f.answer).toBeGreaterThan(1);
+        const ds = distractors(id, 4, seeded(3));
+        expect(new Set(ds).size).toBe(4);
+        ds.forEach((d) => expect(d).not.toBe(f.answer));
+      }
+    }
+  });
+
+  it('worlds open in order: powers after the whole table, divisibility after whole division, primes after it, NWD after factorisation', () => {
+    const s = newSave();
+    expect(worldUnlocked(s, 'pow')).toBe(false);
+    pass(s, 'm9', UNLOCK_NEXT_AT);
+    expect(worldUnlocked(s, 'pow')).toBe(true);
+    pass(s, 'd9', UNLOCK_NEXT_AT);
+    expect(worldUnlocked(s, 'dvw')).toBe(true);
+    expect(worldUnlocked(s, 'prw')).toBe(false);
+    pass(s, 'v4', UNLOCK_NEXT_AT);
+    expect(worldUnlocked(s, 'prw')).toBe(true);
+    pass(s, 'r4', UNLOCK_NEXT_AT);
+    expect(worldUnlocked(s, 'gcw')).toBe(true);
   });
 });

@@ -294,7 +294,9 @@ export class Runner {
       c.fillStyle = '#ffffff';
       c.shadowColor = col;
       c.shadowBlur = 12;
-      c.fillText(o.label, x, gy - s * 2.4);
+      // Keep the sign inside the canvas while the obstacle is still at the right edge.
+      const half = c.measureText(o.label).width / 2 + 8;
+      c.fillText(o.label, Math.min(Math.max(x, half), this.w - half), gy - s * 2.4);
       c.restore();
     }
   }

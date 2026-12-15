@@ -1,6 +1,7 @@
 // Screens: welcome, map, level sheet, wall, forge, parent panel.
 
-import { LEVELS, MISTRZ, ORES, SKINS, SOON, TIERS, WORLDS, type OreId, type WorldId } from '../config';
+import { LEVELS, MISTRZ, ORES, SKINS, SOON, TIERS, unlockHint, WORLDS, type OreId, type WorldId } from '../config';
+import { CHANGELOG } from '../changelog';
 import { divId, factLabel, factsForLevel, mulId, range } from '../facts';
 import { setMuted, unlockAudio } from '../game/audio';
 import {
@@ -52,7 +53,8 @@ function welcome(): void {
 
 function home(): void {
   const day = dayKey();
-  if (!worldUnlocked(save, world)) world = 'mul';
+  const worldDef = WORLDS.find((w) => w.id === world)!;
+  const worldOpen = worldUnlocked(save, world);
   const skin = SKINS.find((s) => s.id === save.skin) ?? SKINS[0];
   const streak = currentStreak(save, day);
   const due = dueReviews(save, day);
@@ -82,13 +84,14 @@ function home(): void {
         <div class="day-title">Zadanie dnia</div>
         <div>${dayText}</div>
       </section>
-      <nav class="tabs">
+      <nav class="tabs worlds">
         ${WORLDS.map((w) => {
           const open = worldUnlocked(save, w.id as WorldId);
-          return `<button class="tab ${w.id === world ? 'active' : ''}" data-world="${w.id}" ${open ? '' : 'disabled'}>${open ? '' : '🔒 '}${w.name}</button>`;
+          return `<button class="tab ${w.id === world ? 'active' : ''} ${open ? '' : 'locked'}" data-world="${w.id}">${open ? '' : '🔒 '}${w.name}</button>`;
         }).join('')}
       </nav>
-      <div class="path">
+      ${worldOpen ? '' : `<div class="note lock-note">🔒 <b>${worldDef.name}</b> — żeby otworzyć: ${unlockHint(worldDef)}.</div>`}
+      <div class="path ${worldOpen ? '' : 'dimmed'}">
         ${levels.map((l, i) => levelNode(l.id, i)).join('')}
       </div>
       <div class="soon">
@@ -98,6 +101,7 @@ function home(): void {
       <footer class="bottom">
         <button class="nav-btn" data-act="wall">🧱<span>Ściana</span></button>
         <button class="nav-btn" data-act="forge">⚒️<span>Kuźnia</span></button>
+        <button class="nav-btn" data-act="rules">❓<span>Zasady</span></button>
         <button class="nav-btn" data-act="parent">👤<span>Rodzic</span></button>
       </footer>
     </div>`;
@@ -116,6 +120,8 @@ function home(): void {
   on(root, '[data-act=wall]', () => wall());
   on(root, '[data-act=forge]', () => forge());
   on(root, '[data-act=parent]', () => parentGate());
+  on(root, '[data-act=rules]', () => rules());
+  root.querySelector('.tab.active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 function levelNode(id: string, i: number): string {
@@ -155,7 +161,7 @@ function levelSheet(id: string): void {
     sheet.innerHTML = `
       <div class="sheet" style="--ore:${ORES[l.ore].color}">
         <div class="sheet-head">
-          <div><div class="sheet-title">${esc(l.title)}</div><div class="hint">${factsForLevel(l).length} działań · ruda: ${ORES[l.ore].name}</div></div>
+          <div><div class="sheet-title">${esc(l.title)}</div><div class="hint">${factsForLevel(l).length} pytań · ruda: ${ORES[l.ore].name}</div></div>
           <button class="icon-btn" data-act="close">✕</button>
         </div>
         ${due ? '<div class="note">🔁 Czas na powtórkę: zalicz Mistrza, żeby to zostało w głowie.</div>' : ''}
@@ -165,7 +171,7 @@ function levelSheet(id: string): void {
             const T = TIERS[t];
             const open = tierUnlocked(save, id, t);
             const best = Math.round((s.best[t] ?? 0) * 100);
-            const mode = T.mode === 'typed' ? 'wpisujesz' : `wybór z ${T.mode === 'choice3' ? 3 : 5}`;
+            const mode = l.mode === 'yesno' ? 'tak / nie' : l.mode === 'factor' ? 'rozkład' : T.mode === 'typed' ? 'wpisujesz' : `wybór z ${T.mode === 'choice3' ? 3 : 5}`;
             return `
               <button class="tier ${t === selected ? 'sel' : ''} ${open ? '' : 'locked'}" data-tier="${t}" ${open ? '' : 'disabled'} style="--c:${T.color}">
                 <span class="tier-name">${open ? '' : '🔒 '}${T.name}${T.known ? ' 👑' : ''}</span>
@@ -265,6 +271,63 @@ function wall(kind: WallKind = 'mul', back: () => void = home, n = 10): void {
   on(root, '[data-fact]', (el) => {
     root.querySelector('[data-ref=info]')!.textContent = factInfo(el.dataset.fact!);
   });
+}
+
+// ---------- rules and what's new ----------
+
+function rules(): void {
+  const tierRows = TIERS.map((t) => {
+    const mode = t.mode === 'typed' ? 'wpisujesz' : `wybór z ${t.mode === 'choice3' ? 3 : 5}`;
+    return `<tr><td style="color:${t.color}"><b>${t.name}</b></td><td>${mode}</td><td>${t.timeMs / 1000} s</td><td>${t.runLength}</td></tr>`;
+  }).join('');
+  root.innerHTML = `
+    <div class="screen rules">
+      <header class="top"><button class="icon-btn" data-act="back">←</button><h2>Zasady</h2><span></span></header>
+
+      <section class="card">
+        <h3>🏃 Bieg</h3>
+        <p>Kostka biegnie w rytm muzyki. Każda przeszkoda to jedno pytanie. Odpowiedz, zanim kostka w nią wjedzie — im bliżej przeszkoda, tym mniej czasu.</p>
+        <p>Pomyłka albo za wolno = <b>rozbicie</b> i bieg od nowa. Po rozbiciu zobaczysz poprawną odpowiedź i ją przepiszesz — to pytanie wróci na początku następnego biegu.</p>
+        <p><b>Trening</b> to bieg z punktami kontrolnymi co 5: po pomyłce wracasz do punktu, a nie na start. Daje mniej bloków i nie zalicza stopnia.</p>
+      </section>
+
+      <section class="card">
+        <h3>⭐ Stopnie</h3>
+        <p>Każdy poziom ma stopnie. Następny stopień otwiera się po zaliczeniu poprzedniego.</p>
+        <table class="days"><tr><th>Stopień</th><th>Odpowiedź</th><th>Czas</th><th>Z rzędu</th></tr>${tierRows}</table>
+        <p class="hint">Demon jest tylko na poziomach „cała…”. W trudniejszych światach jest więcej czasu na pytanie (widać to przy poziomie). W Podzielności i Pierwszych odpowiadasz TAK albo NIE, a w Rozkładzie stukasz kolejne dzielniki pierwsze.</p>
+        <p>Zaliczony <b>Mistrz 👑</b> znaczy: ten poziom umiesz na pamięć.</p>
+      </section>
+
+      <section class="card">
+        <h3>🗺️ Jak otwierają się poziomy i światy</h3>
+        <p>Następny poziom w świecie otwiera się po zaliczeniu stopnia <b>Normalny</b>. Poziom „cała…” na końcu świata wymaga wszystkich wcześniejszych.</p>
+        <ul class="list">${WORLDS.map((w) => `<li><b>${w.name}</b>: ${unlockHint(w)}${worldUnlocked(save, w.id as WorldId) ? ' ✓' : ''}</li>`).join('')}</ul>
+      </section>
+
+      <section class="card">
+        <h3>🔥 Zadanie dnia i seria</h3>
+        <p>Dzień jest zaliczony, gdy zdasz jeden bieg na stopniu <b>Mistrz</b> (albo Demon) i zrobisz wszystkie powtórki na dziś. Dni zaliczone pod rząd to seria 🔥.</p>
+        <p><b>Powtórki 🔁</b>: poziom zaliczony na Mistrzu wraca po 1, 3, 7, 14 i 30 dniach, żeby nie wyleciał z głowy. Jeśli powtórka nie wyjdzie, zalicz Mistrza jeszcze raz — nic nie tracisz.</p>
+      </section>
+
+      <section class="card">
+        <h3>🧱 Bloki i Kuźnia</h3>
+        <p>Każdy zaliczony bieg daje bloki rudy — im wyższy stopień, tym więcej (Łatwy 5, Mistrz 45, Demon 125). Rozbicie też daje trochę.</p>
+        <p>Każdy poziom ma swoją rudę: na przykład ×7 daje <b>diament</b>, ×8 <b>rubin</b>. W <b>Kuźni</b> wymieniasz rudę na skórki kostki. Najlepsze skórki wymagają rudy z trudnych poziomów — więc żeby je mieć, trzeba ćwiczyć właśnie te.</p>
+      </section>
+
+      <section class="card">
+        <h3>🧱 Ściana</h3>
+        <p>Ściana pokazuje każde działanie z tabliczki: czerwone — są pomyłki, żółte — dobrze, zielone — dobrze i szybko, <b>niebieskie świecące — na pamięć</b> (szybko w dwa różne dni). Cel: cała ściana niebieska.</p>
+      </section>
+
+      <section class="card">
+        <h3>🆕 Co nowego</h3>
+        ${CHANGELOG.map((r) => `<div class="release"><b>Wersja ${r.version}</b> <small>${r.date}</small><ul class="list">${r.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('')}
+      </section>
+    </div>`;
+  on(root, '[data-act=back]', home);
 }
 
 // ---------- forge (skins from ores) ----------

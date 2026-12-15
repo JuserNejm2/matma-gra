@@ -1,6 +1,8 @@
 // All tunable game rules live here: tiers, levels, unlock rules, rewards, skins.
 // Plan: PLAN.md §3.2 (tiers, decision D6) and §4 (worlds).
 
+import { factorize, gcd, isPrime, lcm, range, seeded, shuffle } from './numbers';
+
 export type AnswerMode = 'choice3' | 'choice5' | 'typed';
 
 export interface Tier {
@@ -41,7 +43,9 @@ export const REVIEW_INTERVALS = [1, 3, 7, 14, 30];
 /** An answer counts as fast (automatic recall) at or under this time. */
 export const FAST_MS = 3000;
 
-export type WorldId = 'mul' | 'div' | 'mix' | 'big' | 'bigdiv';
+export type WorldId = 'mul' | 'div' | 'mix' | 'big' | 'bigdiv' | 'pow' | 'dvw' | 'prw' | 'gcw';
+/** Answer mode that replaces the tier's mode on a level: yes/no buttons, or splitting into prime factors. */
+export type LevelMode = 'yesno' | 'factor';
 export type OreId =
   | 'kamien' | 'wegiel' | 'miedz' | 'zelazo' | 'zloto'
   | 'lazuryt' | 'rubin' | 'szmaragd' | 'diament' | 'obsydian';
@@ -71,6 +75,9 @@ export interface LevelDef {
   demon?: boolean;
   /** Extra time per question on this level (bigger numbers), in ms. */
   timeBonusMs?: number;
+  /** Explicit fact ids (worlds beyond × and :). When set, tables/others are ignored. */
+  facts?: string[];
+  mode?: LevelMode;
 }
 
 const ALL = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -84,6 +91,66 @@ const BIG: { t: number; ore: OreId }[] = [
   { t: 13, ore: 'rubin' },
   { t: 14, ore: 'diament' },
 ];
+
+// ---------- pools for the worlds beyond × and : (deterministic, the same on every device) ----------
+
+const sq = (from: number, to: number) => range(from, to).map((n) => `sq:${n}`);
+const cu = (from: number, to: number) => range(from, to).map((n) => `cu:${n}`);
+const pr = (from: number, to: number) => range(from, to).map((n) => `pr:${n}`);
+
+/** About half divisible by k, the rest chosen to look tempting (e.g. even but not by 4). */
+function divPool(k: number, count: number): string[] {
+  const rng = seeded(1000 + k);
+  const lo = k === 100 ? 100 : k >= 3 && k !== 5 && k !== 10 ? 100 : 10;
+  const hi = k === 100 ? 9999 : 999;
+  const out = new Set<number>();
+  let guard = 0;
+  while (out.size < count && guard++ < 10000) {
+    const n = lo + Math.floor(rng() * (hi - lo + 1));
+    const yes = n % k === 0;
+    const want = out.size % 2 === 0;
+    if (want && !yes) {
+      const m = n - (n % k);
+      if (m >= lo) out.add(m);
+      continue;
+    }
+    if (!want && yes) continue;
+    // Tempting "no" answers.
+    if (!want) {
+      if (k === 4 && n % 2 !== 0) continue;
+      if (k === 9 && n % 3 !== 0 && rng() < 0.6) continue;
+      if (k === 100 && n % 10 !== 0 && rng() < 0.7) continue;
+      if (k === 10 && n % 5 !== 0 && rng() < 0.5) continue;
+    }
+    out.add(n);
+  }
+  return [...out].map((n) => `dv:${k}:${n}`);
+}
+
+const composites2 = range(10, 99).filter((n) => !isPrime(n)).map((n) => `fc:${n}`);
+/** 3-digit numbers whose prime factors are at most 13, except at most one (podstawa II.14). */
+const composites3 = shuffle(
+  range(100, 999).filter((n) => {
+    const f = factorize(n);
+    return f.length >= 2 && f.filter((p) => p > 10).length <= 1 && f.filter((p) => p > 13).length <= 1;
+  }),
+  seeded(77),
+).slice(0, 60).map((n) => `fc:${n}`);
+
+function pairPool(seed: number, count: number, lo: number, hi: number, kind: 'gcd' | 'lcm', ok: (a: number, b: number) => boolean): string[] {
+  const rng = seeded(seed);
+  const out = new Set<string>();
+  let guard = 0;
+  while (out.size < count && guard++ < 20000) {
+    const a = lo + Math.floor(rng() * (hi - lo + 1));
+    const b = lo + Math.floor(rng() * (hi - lo + 1));
+    if (a >= b || !ok(a, b)) continue;
+    out.add(`${kind}:${a}:${b}`);
+  }
+  return [...out];
+}
+
+const smallFactors = (n: number) => factorize(n).filter((p) => p > 10).length <= 1;
 
 // Order from the research (PLAN.md §2): easy anchors first, ×6 ×7 ×8 last.
 const GROUPS: { tables: number[]; ore: OreId }[] = [
@@ -125,6 +192,43 @@ export const LEVELS: LevelDef[] = [
   })),
   { id: 'e6', world: 'bigdiv', title: 'Wynik 11–15', tables: ALL, others: [11, 15], ore: 'szmaragd', timeBonusMs: BIG_BONUS },
   { id: 'e7', world: 'bigdiv', title: 'Całe dzielenie do 15', tables: ALL15, others: [1, 15], ore: 'obsydian', demon: true, timeBonusMs: BIG_BONUS },
+
+  // Powers (D8): squares up to 20², cubes up to 10³.
+  { id: 'p1', world: 'pow', title: 'Kwadraty do 10²', tables: [], facts: sq(1, 10), ore: 'kamien' },
+  { id: 'p2', world: 'pow', title: 'Kwadraty 11²–15²', tables: [], facts: sq(11, 15), ore: 'zelazo', timeBonusMs: 1000 },
+  { id: 'p3', world: 'pow', title: 'Kwadraty 16²–20²', tables: [], facts: sq(16, 20), ore: 'zloto', timeBonusMs: 1000 },
+  { id: 'p4', world: 'pow', title: 'Sześciany do 5³', tables: [], facts: cu(1, 5), ore: 'lazuryt', timeBonusMs: 1000 },
+  { id: 'p5', world: 'pow', title: 'Sześciany 6³–10³', tables: [], facts: cu(6, 10), ore: 'diament', timeBonusMs: 2000 },
+  { id: 'p6', world: 'pow', title: 'Wszystkie potęgi', tables: [], facts: [...sq(1, 20), ...cu(1, 10)], ore: 'obsydian', demon: true, timeBonusMs: 2000 },
+
+  // Divisibility rules (podstawa II.6): yes/no.
+  { id: 'v1', world: 'dvw', title: 'Przez 2, 5 i 10', tables: [], facts: [...divPool(2, 16), ...divPool(5, 16), ...divPool(10, 16)], ore: 'kamien', mode: 'yesno', timeBonusMs: 1000 },
+  { id: 'v2', world: 'dvw', title: 'Przez 100 i 4', tables: [], facts: [...divPool(100, 16), ...divPool(4, 20)], ore: 'miedz', mode: 'yesno', timeBonusMs: 1500 },
+  { id: 'v3', world: 'dvw', title: 'Przez 3 i 9', tables: [], facts: [...divPool(3, 20), ...divPool(9, 20)], ore: 'zloto', mode: 'yesno', timeBonusMs: 2000 },
+  { id: 'v4', world: 'dvw', title: 'Wszystkie cechy', tables: [], facts: [2, 3, 4, 5, 9, 10, 100].flatMap((k) => divPool(k, 16)), ore: 'obsydian', demon: true, mode: 'yesno', timeBonusMs: 2000 },
+
+  // Primes (II.12) and prime factorisation (II.14).
+  { id: 'r1', world: 'prw', title: 'Pierwsze do 30', tables: [], facts: pr(2, 30), ore: 'kamien', mode: 'yesno', timeBonusMs: 1000 },
+  { id: 'r2', world: 'prw', title: 'Pierwsze 31–60', tables: [], facts: pr(31, 60), ore: 'zelazo', mode: 'yesno', timeBonusMs: 1000 },
+  { id: 'r3', world: 'prw', title: 'Pierwsze 61–100', tables: [], facts: pr(61, 100), ore: 'rubin', mode: 'yesno', timeBonusMs: 1000 },
+  { id: 'r4', world: 'prw', title: 'Rozkład dwucyfrowych', tables: [], facts: composites2, ore: 'szmaragd', mode: 'factor', timeBonusMs: 7000 },
+  { id: 'r5', world: 'prw', title: 'Rozkład trzycyfrowych', tables: [], facts: composites3, ore: 'diament', mode: 'factor', timeBonusMs: 10000 },
+  { id: 'r6', world: 'prw', title: 'Mistrz pierwszych do 100', tables: [], facts: pr(2, 100), ore: 'obsydian', demon: true, mode: 'yesno', timeBonusMs: 1000 },
+
+  // NWD and NWW (II.11).
+  { id: 'g1', world: 'gcw', title: 'NWD małych liczb', tables: [], facts: pairPool(11, 30, 4, 30, 'gcd', (a, b) => gcd(a, b) > 1), ore: 'kamien', timeBonusMs: 3000 },
+  { id: 'g2', world: 'gcw', title: 'NWW małych liczb', tables: [], facts: pairPool(12, 30, 2, 15, 'lcm', (a, b) => lcm(a, b) <= 120), ore: 'miedz', timeBonusMs: 3000 },
+  {
+    id: 'g3', world: 'gcw', title: 'NWD i NWW do 100', tables: [], ore: 'zloto', timeBonusMs: 6000,
+    facts: [...pairPool(13, 20, 10, 100, 'gcd', (a, b) => gcd(a, b) > 1), ...pairPool(14, 20, 6, 60, 'lcm', (a, b) => lcm(a, b) <= 600 && gcd(a, b) > 1)],
+  },
+  {
+    id: 'g4', world: 'gcw', title: 'Trzycyfrowe przez rozkład', tables: [], ore: 'obsydian', demon: true, timeBonusMs: 12000,
+    facts: [
+      ...pairPool(15, 20, 100, 999, 'gcd', (a, b) => gcd(a, b) > 5 && smallFactors(a) && smallFactors(b)),
+      ...pairPool(16, 15, 100, 400, 'lcm', (a, b) => gcd(a, b) > 10 && lcm(a, b) <= 9999 && smallFactors(a) && smallFactors(b)),
+    ],
+  },
 ];
 
 export interface WorldDef {
@@ -140,10 +244,22 @@ export const WORLDS: WorldDef[] = [
   { id: 'mix', name: 'Mistrz tabliczki', unlockAfter: 'd9' },
   { id: 'big', name: '× do 15', unlockAfter: 'm9' },
   { id: 'bigdiv', name: ': do 15', unlockAfter: 'b6' },
+  { id: 'pow', name: 'Potęgi', unlockAfter: 'm9' },
+  { id: 'dvw', name: 'Podzielność', unlockAfter: 'd9' },
+  { id: 'prw', name: 'Pierwsze', unlockAfter: 'v4' },
+  { id: 'gcw', name: 'NWD i NWW', unlockAfter: 'r4' },
 ];
 
+/** How each world opens, in the child's words (map hint and the rules page). */
+export function unlockHint(world: WorldDef): string {
+  if (!world.unlockAfter) return 'otwarty od początku';
+  const level = LEVELS.find((l) => l.id === world.unlockAfter)!;
+  const worldName = WORLDS.find((w) => w.id === level.world)!.name;
+  return `zalicz „${level.title}” (${worldName}) na stopniu Normalny`;
+}
+
 /** Worlds planned for later stages (PLAN.md §4), shown locked on the map. */
-export const SOON = ['Kwadraty i sześciany', 'Podzielność', 'Liczby pierwsze', 'NWD i NWW'];
+export const SOON = ['Ułamki', 'Liczby ujemne', 'Kolejność działań'];
 
 export interface Skin {
   id: string;

@@ -19,8 +19,24 @@ export function unlockAudio(): void {
     master.gain.value = muted ? 0 : 0.5;
     master.connect(ctx.destination);
   }
-  if (ctx.state === 'suspended') void ctx.resume();
+  // iOS: 'interrupted' after a call or the app going to the background; resume on the next tap.
+  if (ctx.state !== 'running') void ctx.resume();
 }
+
+// iOS 17+: play as media, so the ring/silent switch does not mute the game.
+const nav = navigator as Navigator & { audioSession?: { type: string } };
+if (nav.audioSession) {
+  try {
+    nav.audioSession.type = 'playback';
+  } catch {
+    /* older browsers */
+  }
+}
+
+// Coming back to the game: wake the audio up again.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ctx && ctx.state !== 'running') void ctx.resume();
+});
 
 function tone(freq: number, start: number, dur: number, type: OscillatorType, vol: number, slideTo?: number): void {
   if (!ctx || !master) return;
